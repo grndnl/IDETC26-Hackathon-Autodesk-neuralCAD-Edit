@@ -177,6 +177,100 @@ class ImprovedHarnessMixin:
                 f"Load with: shape = cq.importers.importStep(args['input_file']))"
             )
 
+    def check_spatial_diff(self, input_step, output_step, input_stl=None,
+                           output_stl=None):
+        """
+        Spatial-aware edit verification, reusing the benchmark's own voxel
+        tooling (src.utils.evals_diff). Instead of only asking "did volume
+        change?", it voxelizes input and output on a shared grid, computes the
+        CHANGED-VOXEL region (symmetric difference), and reports:
+        - whether ANY voxels changed (catches no-op edits of ANY type,
+            including chamfers/fillets that barely change volume), and
+        - WHERE the change is located (centroid + bbox of changed voxels),
+            so the model can check the edit landed in the right place.
+        Aligns with how Diff F1 is actually scored.
+        """
+        import numpy as np
+        import open3d as o3d
+        from src.utils import evals_diff as ed
+
+        result = {"changed": False, "n_changed_voxels": 0,
+                "change_centroid": None, "change_bbox": None, "message": ""}
+
+        # We need STL meshes (voxelizer works on meshes). If the harness only
+        # produced .step, convert on the fly.
+        def _to_mesh(step_path, stl_path):
+            if stl_path and os.path.exists(stl_path):
+                m = o3d.io.read_triangle_mesh(stl_path)
+                if len(m.vertices) > 0:
+                    return m
+            # fallback: convert step->stl via cadquery
+            try:
+                import cadquery as cq
+                shp = cq.importers.importStep(step_path)
+                tmp_stl = step_path.rsplit(".", 1)[0] + "_spatial.stl"
+                cq.exporters.export(shp, tmp_stl)
+                m = o3d.io.read_triangle_mesh(tmp_stl)
+                return m if len(m.vertices) > 0 else None
+            except Exception:
+                return None
+
+        in_mesh = _to_mesh(input_step, input_stl)
+        out_mesh = _to_mesh(output_step, output_stl)
+        if in_mesh is None or out_mesh is None:
+            result["message"] = "Could not load meshes for spatial diff."
+            return result
+
+        # Shared voxel frame sized by the INPUT (reference), bounds cover both —
+        # exactly the scorer's convention.
+        voxel_size, min_bound, max_bound = ed._shared_voxel_frame(
+            [in_mesh, out_mesh], voxel_divisor=128, size_meshes=[in_mesh])
+        if voxel_size <= 0:
+            result["message"] = "Degenerate geometry; cannot voxelize."
+            return result
+        dims = ed._grid_dims(voxel_size, min_bound, max_bound)
+        if np.prod(dims, dtype=float) > ed._MAX_GRID_VOXELS:
+            result["message"] = ("Output pathologically oversized vs input — "
+                                "the edit drastically enlarged the model, "
+                                "likely protruding geometry. Revise.")
+            result["changed"] = True
+            return result
+
+        in_mask = ed._occupancy_mask(in_mesh, voxel_size, min_bound, max_bound, dims)
+        out_mask = ed._occupancy_mask(out_mesh, voxel_size, min_bound, max_bound, dims)
+        diff = np.logical_xor(in_mask, out_mask)   # voxels the edit changed
+        n = int(diff.sum())
+        result["n_changed_voxels"] = n
+
+        if n == 0:
+            result["changed"] = False
+            result["message"] = (
+                "SPATIAL CHECK: your edit changed ZERO voxels — the model is "
+                "identical to the input. The edit did NOT apply (a selector "
+                "likely matched nothing). Do NOT mark complete; inspect what "
+                "your selector returned and target the correct geometry."
+            )
+            return result
+
+        # locate the change: centroid + bbox in real coordinates
+        idx = np.argwhere(diff)
+        centroid_vox = idx.mean(axis=0)
+        centroid_xyz = (np.asarray(min_bound) + centroid_vox * voxel_size).round(3)
+        lo = (np.asarray(min_bound) + idx.min(axis=0) * voxel_size).round(3)
+        hi = (np.asarray(min_bound) + idx.max(axis=0) * voxel_size).round(3)
+        result["changed"] = True
+        result["change_centroid"] = centroid_xyz.tolist()
+        result["change_bbox"] = [lo.tolist(), hi.tolist()]
+        result["message"] = (
+            f"SPATIAL CHECK: your edit changed {n} voxels, centered at "
+            f"{centroid_xyz.tolist()}, spanning {lo.tolist()} to {hi.tolist()}. "
+            "Verify this location matches where the instruction asked for the "
+            "edit (compare against the target feature's coordinates in the "
+            "metadata). If the changed region is in the wrong place, your "
+            "selector targeted the wrong geometry — revise."
+        )
+        return result
+
     def check_geometry_diff(self, input_step: str, output_step: str) -> dict:
         """
         Compare input vs output geometry to quantify what the edit changed.
@@ -312,8 +406,15 @@ class ImprovedHarnessMixin:
         The following GEOMETRY METADATA was extracted directly from the input model. Use it to identify which faces/edges to edit. Face IDs, types, positions, radii, and adjacency (which faces touch which) are provided. A Cylinder adjacent to a Planar face is typically a hole. Use this to target the correct geometry instead of guessing.
 
         {metadata_block}
+        BEFORE writing any code, reason step by step in a field called "spatial_reasoning" (include it in your JSON response):
+        1. TARGET: Which specific feature(s) does the instruction refer to? Name the exact face IDs and their coordinates from the metadata above.
+        2. RELATIONSHIP: Use the adjacency links to confirm the target (e.g. a Cylinder face adjacent to a Planar face is a hole; the circular edge between them is the hole edge).
+        3. OPERATION: What geometric change is required, and what is its expected signature? (A chamfer adds CONE faces; a fillet adds TORUS faces; a hole removes volume and adds a CYLINDER face; a boss adds volume.)
+        4. LOCATION CHECK: State the approximate coordinates where the change should occur, so it can be verified against the spatial diff afterwards.
+        Only after completing this reasoning, write my_cad_function.
 
-        Return a json object with two fields. Do not include any other text outside of the json object in your response:
+        Return a json object with three fields. Do not include any other text outside of the json object in your response:
+        'spatial_reasoning': your step-by-step reasoning from the 4 steps above (string).
         'complete': true if the task has been completed. IMPORTANT: This should only be judged by looking at the output from the last iteration, not whether a function has been returned this iteration. If there is no valid output that corresponds to the instruction, the task is not complete. The first iteration can never be complete. If this is true, then the current function will NOT be executed, and the function from the last iteration will be used.
         'my_cad_function': CadQuery python function as a string. Use the same definition and arguments as the example.
         Script:
@@ -425,13 +526,16 @@ class ImprovedHarnessMixin:
             if complete:
                 if iter_count == 0:
                     complete = False  # first iteration can never be complete
+                
                 elif input_file and os.path.exists(output_step):
                     diff = self.check_geometry_diff(input_file, output_step)
-                    if not diff["changed"] or not diff["valid_output"]:
+                    spatial = self.check_spatial_diff(input_file, output_step)
+                    if (not diff["changed"] or not diff["valid_output"]
+                            or not spatial["changed"]):
                         messages.append(
                             "You marked the task complete, but verification "
-                            "shows the model did not actually change. "
-                            + diff["message"]
+                            "shows the edit did not apply correctly. "
+                            + diff["message"] + " " + spatial["message"]
                         )
                         complete = False
                 if complete:
@@ -447,9 +551,12 @@ class ImprovedHarnessMixin:
 
             # --- Measure what changed, feed it back ---
             diff_message = ""
+            spatial_message = ""
             if input_file and os.path.exists(output_step):
                 diff = self.check_geometry_diff(input_file, output_step)
                 diff_message = diff["message"]
+                spatial = self.check_spatial_diff(input_file, output_step)
+                spatial_message = spatial["message"]
 
             # logging
             iteration_dir = os.path.join(output_dir, "iteration_output")
@@ -473,6 +580,8 @@ class ImprovedHarnessMixin:
             messages.append(program_output)
             messages.append("Geometry change verification (deterministic):")
             messages.append(diff_message if diff_message else "No diff available.")
+            messages.append("Spatial change verification (voxel-level, where the edit landed):")
+            messages.append(spatial_message if spatial_message else "No spatial diff available.")
             messages.append("Visual output from last iteration:")
             image_fn = osp.join(output_dir, "tmp.png")
             messages.append(image_fn if os.path.exists(image_fn) else "None")
