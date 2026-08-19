@@ -468,36 +468,61 @@ class BaseVLM(ABC):
 ##########
 ########## CadQuery specific methods for VLMs that generate CadQuery scripts
 ########## 
-    def run_cadquery_script(self, script: str, harness_script_file: str, output_dir: str, input_file: str = None) -> str:
-        # save script to temp file
+    def run_cadquery_script(self, script, harness_script_file, output_dir, input_file=None):
+        """
+        Execute the generated CadQuery script as a subprocess, UTF-8 safe,
+        and RESILIENT: a timeout or crash is caught and returned as feedback
+        text instead of propagating up and killing the whole example.
+        This lets the model recover from slow/broken scripts on the next
+        iteration rather than the run aborting.
+        """
+        import os
+        import sys
+        import subprocess
+
         temp_script_file = os.path.join(output_dir, "temp_script.py")
-        with open(temp_script_file, 'w') as f:
+        os.makedirs(output_dir, exist_ok=True)
+        with open(temp_script_file, 'w', encoding='utf-8') as f:
             f.write(script)
 
         cmd = [
             sys.executable,
             harness_script_file,
-            "--output_dir",
-            output_dir,
-            "--function_file",
-            temp_script_file
+            "--output_dir", output_dir,
+            "--function_file", temp_script_file,
         ]
-
         if input_file is not None:
             cmd.extend(["--input_file", input_file])
 
         print(f"Running CadQuery script with command: {' '.join(cmd)}")
-        # run command and capture output
-        result = subprocess.run(cmd, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True, timeout=60)
 
-        # remove all stdout lines before the one that starts with "Loading function from"
-        for line in result.stdout.splitlines():
+        try:
+            result = subprocess.run(
+                cmd, stdout=subprocess.PIPE, stderr=subprocess.PIPE,
+                text=True, encoding='utf-8', errors='replace', timeout=120
+            )
+        except subprocess.TimeoutExpired:
+            # Do NOT crash the example — return as recoverable feedback
+            return (
+                "stdout: \nstderr: EXECUTION TIMEOUT: your script took longer "
+                "than 120 seconds and was killed. This usually means an "
+                "inefficient loop over many faces/edges, or an overly complex "
+                "operation. Simplify your approach: use CadQuery selectors "
+                "(e.g. .edges('%CIRCLE')) instead of iterating over every "
+                "face/edge in Python, and avoid nested loops over large "
+                "geometry collections."
+            )
+        except Exception as e:
+            return f"stdout: \nstderr: EXECUTION ERROR: {e}"
+
+        stdout = result.stdout or ""
+        for line in stdout.splitlines():
             if line.startswith("Loading function from"):
                 break
             else:
-                result.stdout = result.stdout.replace(line + "\n", "")
+                stdout = stdout.replace(line + "\n", "")
 
-        return f"stdout: {result.stdout}\nstderr: {result.stderr}"
+        return f"stdout: {stdout}\nstderr: {result.stderr or ''}"
     
     def cadquery_script(self, instruction_text, task_info_dict, harness_script_file, output_dir, max_iters=10):
         conversation_instruction = """
