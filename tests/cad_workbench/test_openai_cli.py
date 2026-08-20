@@ -317,58 +317,24 @@ class OpenAICliTests(unittest.TestCase):
         config = run_one_case.call_args.kwargs["config"]
         self.assertEqual(config.max_estimated_cost_usd, 10.0)
 
-    @patch("src.cad_workbench.openai_cli.run_one_case")
-    def test_run_cli_forwards_portfolio_expansion_flag(self, run_one_case) -> None:
-        run_one_case.return_value = SimpleNamespace(
-            success=False,
-            error=None,
-            to_data=lambda: {"success": False, "stop_reason": "stopped"},
-        )
-        stdout = StringIO()
-
-        with redirect_stdout(stdout):
-            main(
-                [
-                    "run",
-                    "--portfolio-expansion-enabled",
-                    "--task-json",
-                    str(self.root / "task.json"),
-                    "--dataset-root",
-                    str(self.dataset),
-                    "--case-root",
-                    str(self.root / "case"),
-                ]
-            )
-
-        config = run_one_case.call_args.kwargs["config"]
-        self.assertTrue(config.portfolio_expansion_enabled)
-
-    @patch("src.cad_workbench.openai_cli.run_one_case")
-    def test_run_cli_can_disable_portfolio_expansion_explicitly(
-        self, run_one_case
-    ) -> None:
-        run_one_case.return_value = SimpleNamespace(
-            success=False,
-            error=None,
-            to_data=lambda: {"success": False, "stop_reason": "stopped"},
-        )
-
-        with redirect_stdout(StringIO()):
-            main(
-                [
-                    "run",
-                    "--no-portfolio-expansion-enabled",
-                    "--task-json",
-                    str(self.root / "task.json"),
-                    "--dataset-root",
-                    str(self.dataset),
-                    "--case-root",
-                    str(self.root / "case"),
-                ]
-            )
-
-        config = run_one_case.call_args.kwargs["config"]
-        self.assertFalse(config.portfolio_expansion_enabled)
+    def test_run_cli_does_not_expose_portfolio_expansion_switches(self) -> None:
+        for switch in (
+            "--portfolio-expansion-enabled",
+            "--no-portfolio-expansion-enabled",
+        ):
+            with self.subTest(switch=switch), self.assertRaises(SystemExit):
+                main(
+                    [
+                        "run",
+                        switch,
+                        "--task-json",
+                        str(self.root / "task.json"),
+                        "--dataset-root",
+                        str(self.dataset),
+                        "--case-root",
+                        str(self.root / "case"),
+                    ]
+                )
 
     def test_prepare_task_cli_prints_exactly_one_json_object(self) -> None:
         parquet = self._write_parquet([self._row()])

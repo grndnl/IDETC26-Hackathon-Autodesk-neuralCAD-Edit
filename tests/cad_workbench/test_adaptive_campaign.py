@@ -155,7 +155,6 @@ class AdaptiveCampaignTests(unittest.TestCase):
             self.dataset,
             artifact_root,
             expected_case_count=2,
-            portfolio_expansion_enabled=True,
         )
         authorization = CampaignAuthorization(
             CAMPAIGN_ID, str(prepared["manifest_sha256"])
@@ -172,7 +171,6 @@ class AdaptiveCampaignTests(unittest.TestCase):
             expected_case_count=2,
             process_runner=runner,
             metrics_recorder=metrics,
-            portfolio_expansion_enabled=True,
         )
 
         self.assertEqual(len(first), 2)
@@ -191,7 +189,7 @@ class AdaptiveCampaignTests(unittest.TestCase):
         )
         self.assertTrue(all("--model" not in command for command in runner.commands))
         self.assertTrue(
-            all("--portfolio-expansion-enabled" in command for command in runner.commands)
+            all("--portfolio-expansion-enabled" not in command for command in runner.commands)
         )
         self.assertTrue(
             all(
@@ -208,7 +206,7 @@ class AdaptiveCampaignTests(unittest.TestCase):
             json.loads(manifest_text)["configuration"]["architecture_profile"],
             "late_commitment_portfolio_v2",
         )
-        self.assertTrue(
+        self.assertFalse(
             json.loads(manifest_text)["configuration"][
                 "portfolio_expansion_enabled"
             ]
@@ -234,7 +232,6 @@ class AdaptiveCampaignTests(unittest.TestCase):
             expected_case_count=2,
             process_runner=second_runner,
             metrics_recorder=second_metrics,
-            portfolio_expansion_enabled=True,
         )
 
         self.assertEqual(second, first)

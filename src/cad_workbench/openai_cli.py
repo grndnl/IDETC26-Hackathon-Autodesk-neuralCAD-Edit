@@ -379,12 +379,6 @@ def build_parser() -> argparse.ArgumentParser:
         default=SCORE_FIRST_MAX_ESTIMATED_COST_USD,
         help="Per-run estimated API cost ceiling in USD (default: 10.0)",
     )
-    run.add_argument(
-        "--portfolio-expansion-enabled",
-        action=argparse.BooleanOptionalAction,
-        default=False,
-        help="Allow one Reviewer-directed portfolio expansion (default: disabled)",
-    )
     return parser
 
 
@@ -413,7 +407,6 @@ def main(argv: list[str] | None = None) -> int:
             config = replace(
                 config,
                 max_estimated_cost_usd=args.max_estimated_cost_usd,
-                portfolio_expansion_enabled=args.portfolio_expansion_enabled,
             )
             result = run_one_case(
                 args.task_json,

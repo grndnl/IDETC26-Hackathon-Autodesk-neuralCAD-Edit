@@ -394,7 +394,6 @@ def _command(
     python_executable: Path,
     run_mode: str,
     max_estimated_cost_usd: float,
-    portfolio_expansion_enabled: bool,
 ) -> list[str]:
     command = [
         "xvfb-run",
@@ -418,8 +417,6 @@ def _command(
         "--max-estimated-cost-usd",
         str(max_estimated_cost_usd),
     ]
-    if portfolio_expansion_enabled:
-        command.append("--portfolio-expansion-enabled")
     return command
 
 
@@ -528,7 +525,6 @@ def _case_record(
             python_executable=python_executable,
             run_mode=run_mode,
             max_estimated_cost_usd=max_estimated_cost_usd,
-            portfolio_expansion_enabled=portfolio_expansion_enabled,
         )
         try:
             completed = process_runner(
@@ -837,12 +833,6 @@ def main() -> None:
     parser.add_argument("--request-id", action="append", dest="request_ids")
     parser.add_argument("--run-mode", default="strict")
     parser.add_argument(
-        "--portfolio-expansion-enabled",
-        action=argparse.BooleanOptionalAction,
-        default=False,
-        help="allow one Reviewer-directed expansion in the late-commitment profile (default: disabled)",
-    )
-    parser.add_argument(
         "--max-estimated-cost-usd",
         type=float,
         default=SCORE_FIRST_MAX_ESTIMATED_COST_USD,
@@ -875,7 +865,7 @@ def main() -> None:
                     max_estimated_cost_usd=args.max_estimated_cost_usd,
                     maximum_concurrency=args.parallel_runs,
                     architecture_profile=SCORE_FIRST_ARCHITECTURE_PROFILE,
-                    portfolio_expansion_enabled=args.portfolio_expansion_enabled,
+                    portfolio_expansion_enabled=False,
                 )
             )
         )
@@ -899,7 +889,7 @@ def main() -> None:
         defer_evaluation=args.defer_evaluation,
         retry_failed=args.retry_failed,
         architecture_profile=SCORE_FIRST_ARCHITECTURE_PROFILE,
-        portfolio_expansion_enabled=args.portfolio_expansion_enabled,
+        portfolio_expansion_enabled=False,
     )
     print(json.dumps({"campaign_id": CAMPAIGN_ID, "records": records}))
 
