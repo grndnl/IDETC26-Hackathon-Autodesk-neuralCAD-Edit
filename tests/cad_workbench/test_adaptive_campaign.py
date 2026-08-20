@@ -187,11 +187,7 @@ class AdaptiveCampaignTests(unittest.TestCase):
         self.assertTrue(all("--output-root" not in command for command in runner.commands))
         self.assertTrue(all(command[:2] == ["xvfb-run", "-a"] for command in runner.commands))
         self.assertTrue(
-            all(
-                command[command.index("--architecture-profile") + 1]
-                == "late_commitment_portfolio_v2"
-                for command in runner.commands
-            )
+            all("--architecture-profile" not in command for command in runner.commands)
         )
         self.assertTrue(
             all("--portfolio-expansion-enabled" in command for command in runner.commands)

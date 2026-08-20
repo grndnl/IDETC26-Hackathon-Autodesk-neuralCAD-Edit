@@ -266,16 +266,8 @@ class OpenAICliTests(unittest.TestCase):
         self.assertEqual(config.max_estimated_cost_usd, 10.0)
         self.assertFalse(config.portfolio_expansion_enabled)
 
-    @patch("src.cad_workbench.openai_cli.run_one_case")
-    def test_run_cli_can_select_legacy_profile_explicitly(self, run_one_case) -> None:
-        run_one_case.return_value = SimpleNamespace(
-            success=False,
-            error=None,
-            to_data=lambda: {"success": False, "stop_reason": "stopped"},
-        )
-        stdout = StringIO()
-
-        with redirect_stdout(stdout):
+    def test_run_cli_does_not_expose_alternate_architecture_profiles(self) -> None:
+        with self.assertRaises(SystemExit):
             main(
                 [
                     "run",
@@ -289,9 +281,6 @@ class OpenAICliTests(unittest.TestCase):
                     str(self.root / "case"),
                 ]
             )
-
-        config = run_one_case.call_args.kwargs["config"]
-        self.assertEqual(config.architecture_profile, "legacy")
 
     @patch("src.cad_workbench.openai_cli.run_one_case")
     def test_run_cli_forwards_explicit_cost_cap(self, run_one_case) -> None:
@@ -337,8 +326,6 @@ class OpenAICliTests(unittest.TestCase):
             main(
                 [
                     "run",
-                    "--architecture-profile",
-                    "late_commitment_portfolio_v2",
                     "--portfolio-expansion-enabled",
                     "--task-json",
                     str(self.root / "task.json"),

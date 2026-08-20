@@ -29,7 +29,7 @@ from scripts.record_completed_case_metrics import record_completed_case_metrics
 from src.cad_workbench.metric_outcomes import MetricOutcome, MetricStatus
 
 
-DEFAULT_VOXEL_DIVISOR = 512
+DEFAULT_VOXEL_DIVISOR = 128
 DEFAULT_MAX_GRID_VOXELS = 250_000_000
 DEFAULT_MEMORY_LIMIT_BYTES = 16 * 1024**3
 DEFAULT_SURFACE_SAMPLING_SEED = 20260817
@@ -410,7 +410,7 @@ def run_resolution_queue(
     reference_manifest: Path,
     external_root: Path,
     python_executable: Path,
-    voxel_divisors: Sequence[int] = (128, 512),
+    voxel_divisors: Sequence[int] = (128,),
     max_grid_voxels: int = DEFAULT_MAX_GRID_VOXELS,
     memory_limit_bytes: int = DEFAULT_MEMORY_LIMIT_BYTES,
     surface_sampling_seed: int = DEFAULT_SURFACE_SAMPLING_SEED,

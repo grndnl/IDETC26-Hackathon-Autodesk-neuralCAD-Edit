@@ -364,7 +364,7 @@ def collect_results(
     }
     adaptive_manifest = {
         **common,
-        "method": "minimal_adaptive_harness",
+        "method": "score_first_late_commitment_harness",
         "records": adaptive_records,
     }
     baseline_manifest = {

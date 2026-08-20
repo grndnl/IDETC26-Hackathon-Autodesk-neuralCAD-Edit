@@ -23,7 +23,6 @@ from .inference_sandbox import (
     verify_sandbox_support,
 )
 from .openai_config import (
-    ARCHITECTURE_PROFILES,
     RUN_MODES,
     OpenAIOrchestratorConfig,
     SCORE_FIRST_ARCHITECTURE_PROFILE,
@@ -371,12 +370,6 @@ def build_parser() -> argparse.ArgumentParser:
         default=SCORE_FIRST_MODEL,
     )
     run.add_argument("--run-mode", choices=RUN_MODES, default="strict")
-    run.add_argument(
-        "--architecture-profile",
-        choices=ARCHITECTURE_PROFILES,
-        default=SCORE_FIRST_ARCHITECTURE_PROFILE,
-        help="Harness authority path (default: late_commitment_portfolio_v2)",
-    )
     run.add_argument("--task-json", type=Path, required=True)
     run.add_argument("--dataset-root", type=Path, required=True)
     run.add_argument("--case-root", type=Path, required=True)
@@ -426,7 +419,7 @@ def main(argv: list[str] | None = None) -> int:
             config = OpenAIOrchestratorConfig.live_one_case(
                 model=args.model,
                 run_mode=args.run_mode,
-                architecture_profile=args.architecture_profile,
+                architecture_profile=SCORE_FIRST_ARCHITECTURE_PROFILE,
             )
             config = replace(
                 config,

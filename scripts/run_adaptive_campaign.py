@@ -30,7 +30,6 @@ from src.cad_workbench.attempts import AttemptStore, select_canonical_attempt
 from src.cad_workbench.contracts import WorkbenchFailure
 from src.cad_workbench.openai_cli import prepare_task_json
 from src.cad_workbench.openai_config import (
-    ARCHITECTURE_PROFILES,
     SCORE_FIRST_ARCHITECTURE_PROFILE,
     SCORE_FIRST_CAMPAIGN_CONCURRENCY,
     SCORE_FIRST_MAX_ESTIMATED_COST_USD,
@@ -396,7 +395,6 @@ def _command(
     model: str,
     run_mode: str,
     max_estimated_cost_usd: float,
-    architecture_profile: str,
     portfolio_expansion_enabled: bool,
 ) -> list[str]:
     command = [
@@ -410,8 +408,6 @@ def _command(
         model,
         "--run-mode",
         run_mode,
-        "--architecture-profile",
-        architecture_profile,
         "--task-json",
         str(task_path),
         "--dataset-root",
@@ -536,7 +532,6 @@ def _case_record(
             model=model,
             run_mode=run_mode,
             max_estimated_cost_usd=max_estimated_cost_usd,
-            architecture_profile=architecture_profile,
             portfolio_expansion_enabled=portfolio_expansion_enabled,
         )
         try:
@@ -847,11 +842,6 @@ def main() -> None:
     parser.add_argument("--model", default=SCORE_FIRST_MODEL)
     parser.add_argument("--run-mode", default="strict")
     parser.add_argument(
-        "--architecture-profile",
-        choices=ARCHITECTURE_PROFILES,
-        default=SCORE_FIRST_ARCHITECTURE_PROFILE,
-    )
-    parser.add_argument(
         "--portfolio-expansion-enabled",
         action=argparse.BooleanOptionalAction,
         default=False,
@@ -889,7 +879,7 @@ def main() -> None:
                     run_mode=args.run_mode,
                     max_estimated_cost_usd=args.max_estimated_cost_usd,
                     maximum_concurrency=args.parallel_runs,
-                    architecture_profile=args.architecture_profile,
+                    architecture_profile=SCORE_FIRST_ARCHITECTURE_PROFILE,
                     portfolio_expansion_enabled=args.portfolio_expansion_enabled,
                 )
             )
@@ -913,7 +903,7 @@ def main() -> None:
         max_estimated_cost_usd=args.max_estimated_cost_usd,
         defer_evaluation=args.defer_evaluation,
         retry_failed=args.retry_failed,
-        architecture_profile=args.architecture_profile,
+        architecture_profile=SCORE_FIRST_ARCHITECTURE_PROFILE,
         portfolio_expansion_enabled=args.portfolio_expansion_enabled,
     )
     print(json.dumps({"campaign_id": CAMPAIGN_ID, "records": records}))

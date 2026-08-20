@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import contextlib
+import inspect
 import io
 import json
 import subprocess
@@ -26,6 +27,13 @@ def write_json(path: Path, payload: dict[str, object]) -> None:
 
 
 class ResourceLimitedEvaluationTests(unittest.TestCase):
+    def test_programmatic_queue_defaults_to_128_only(self) -> None:
+        default = inspect.signature(run_resolution_queue).parameters[
+            "voxel_divisors"
+        ].default
+
+        self.assertEqual(default, (128,))
+
     def test_queue_cli_defaults_to_serial_128_only(self) -> None:
         with patch.object(
             sys,
