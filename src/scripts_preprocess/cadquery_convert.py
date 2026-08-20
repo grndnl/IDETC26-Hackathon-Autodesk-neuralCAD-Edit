@@ -16,6 +16,7 @@ import cadquery as cq
 from cadquery import exporters
 
 from src.utils.cadquery_rendering import render_to_png, VIEW_PROJECTIONS
+from src.utils.cad_export import export_stl as export_canonical_stl
 
 EXPORT_VIEWS = list(VIEW_PROJECTIONS.keys())
 
@@ -51,7 +52,7 @@ def export_stl(stl_path, workplane):
         True if successful, False otherwise
     """
     try:
-        exporters.export(workplane, str(stl_path), exporters.ExportTypes.STL)
+        export_canonical_stl(stl_path, workplane)
         return True
     except Exception as e:
         print(f"Error exporting STL to {stl_path}: {e}")

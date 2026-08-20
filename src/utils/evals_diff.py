@@ -158,6 +158,14 @@ def _grid_dims(voxel_size, min_bound, max_bound):
     return tuple(int(np.ceil(span[i] / voxel_size)) + 1 for i in range(3))
 
 
+def _grid_exceeds_cap(dims, max_grid_voxels):
+    """Whether a grid exceeds an optional allocation safety cap."""
+    return (
+        max_grid_voxels is not None
+        and np.prod(dims, dtype=float) > max_grid_voxels
+    )
+
+
 def _surface_mask(mesh, voxel_size, min_bound, max_bound, dims):
     """Boolean occupancy of the voxels the mesh *surface* passes through."""
     grid = o3d.geometry.VoxelGrid.create_from_triangle_mesh_within_bounds(
@@ -207,7 +215,15 @@ def _f1_from_masks(mask_a, mask_b):
 
 
 # --- metrics ----------------------------------------------------------------
-def volumetric_f1(gt_rel, edit_rel, db, voxel_divisor=128, pre_align=False, fill=None):
+def volumetric_f1(
+    gt_rel,
+    edit_rel,
+    db,
+    voxel_divisor=128,
+    pre_align=False,
+    fill=None,
+    max_grid_voxels=_MAX_GRID_VOXELS,
+):
     """Volumetric F1 between two breps via voxel occupancy (higher = better, [0, 1]).
 
     Both meshes are voxelized on a *shared* grid (common origin + voxel size);
@@ -228,14 +244,23 @@ def volumetric_f1(gt_rel, edit_rel, db, voxel_divisor=128, pre_align=False, fill
     if voxel_size <= 0:
         return np.nan
     dims = _grid_dims(voxel_size, min_bound, max_bound)
-    if np.prod(dims, dtype=float) > _MAX_GRID_VOXELS:
+    if _grid_exceeds_cap(dims, max_grid_voxels):
         return 0.0  # prediction pathologically oversized vs reference -> worst
     gt_mask = _occupancy_mask(gt_mesh, voxel_size, min_bound, max_bound, dims, fill)
     pred_mask = _occupancy_mask(pred_mesh, voxel_size, min_bound, max_bound, dims, fill)
     return _f1_from_masks(gt_mask, pred_mask)
 
 
-def diff_f1(gt_rel, edit_rel, db, voxel_divisor=128, start_rel=None, pre_align=False, fill=None):
+def diff_f1(
+    gt_rel,
+    edit_rel,
+    db,
+    voxel_divisor=128,
+    start_rel=None,
+    pre_align=False,
+    fill=None,
+    max_grid_voxels=_MAX_GRID_VOXELS,
+):
     """F1 between the *edit diffs* relative to the pre-edit (start) model.
 
     A "diff" is the set of voxels that change (symmetric difference) between the
@@ -273,7 +298,7 @@ def diff_f1(gt_rel, edit_rel, db, voxel_divisor=128, start_rel=None, pre_align=F
     if voxel_size <= 0:
         return np.nan
     dims = _grid_dims(voxel_size, min_bound, max_bound)
-    if np.prod(dims, dtype=float) > _MAX_GRID_VOXELS:
+    if _grid_exceeds_cap(dims, max_grid_voxels):
         return 0.0  # prediction pathologically oversized vs reference -> worst
     start_mask = _occupancy_mask(start_mesh, voxel_size, min_bound, max_bound, dims, fill)
     gt_mask = _occupancy_mask(gt_mesh, voxel_size, min_bound, max_bound, dims, fill)

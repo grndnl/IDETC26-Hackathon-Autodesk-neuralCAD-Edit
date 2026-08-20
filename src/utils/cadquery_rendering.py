@@ -10,6 +10,7 @@ Uses CadQuery's VTK-based vis.show on Windows.
 import os
 import shutil
 import sys
+from collections.abc import Mapping, Sequence
 
 import cadquery as cq
 from cadquery import exporters
@@ -47,8 +48,17 @@ def _render_to_png_vtk(occ_shape, png_path, proj=(1, -1, 1), width=1024, height=
     )
 
 
-def render_to_png(occ_shape, png_path, proj=(1, -1, 1), width=1024, height=1024):
-    """Render an OCP shape to a PNG file from a given projection direction.
+def render_scene_to_png(
+    occ_shape,
+    png_path,
+    proj=(1, -1, 1),
+    width=1024,
+    height=1024,
+    *,
+    camera: Mapping[str, object] | None = None,
+    highlight_shapes: Sequence[object] = (),
+):
+    """Render an OCP scene with Autodesk's native AIS presentation.
 
     Args:
         occ_shape: A CadQuery Shape or raw OCP TopoDS_Shape.
@@ -56,8 +66,15 @@ def render_to_png(occ_shape, png_path, proj=(1, -1, 1), width=1024, height=1024)
         proj: (Vx, Vy, Vz) camera projection direction tuple.
         width: Image width in pixels.
         height: Image height in pixels.
+        camera: Optional explicit workbench camera mapping. When omitted, the
+            original ``SetProj`` plus ``FitAll`` behavior is preserved.
+        highlight_shapes: Sparse CadQuery/OCP entities displayed in red.
     """
     if sys.platform == "win32":
+        if camera is not None or highlight_shapes:
+            raise NotImplementedError(
+                "explicit AIS cameras and sparse highlights require OCP rendering"
+            )
         _render_to_png_vtk(occ_shape, png_path, proj=proj, width=width, height=height)
         return
 
@@ -112,9 +129,58 @@ def render_to_png(occ_shape, png_path, proj=(1, -1, 1), width=1024, height=1024)
     drawer.SetFaceBoundaryDraw(True)
 
     context.Display(ais_shape, AIS_Shaded, 0, True)
-    view.SetProj(float(proj[0]), float(proj[1]), float(proj[2]))
-    view.FitAll()
+    for highlighted_shape in highlight_shapes:
+        highlighted_wrapped = (
+            highlighted_shape.wrapped
+            if hasattr(highlighted_shape, "wrapped")
+            else highlighted_shape
+        )
+        highlighted = AIS_Shape(highlighted_wrapped)
+        highlighted.SetMaterial(mat)
+        highlighted.SetColor(
+            Quantity_Color(0.9, 0.1, 0.1, Quantity_TOC_RGB)
+        )
+        context.Display(highlighted, AIS_Shaded, 0, True)
+        context.SetDisplayPriority(highlighted, 10)
+
+    if camera is None:
+        view.SetProj(float(proj[0]), float(proj[1]), float(proj[2]))
+        view.FitAll()
+    else:
+        from OCP.Graphic3d import Graphic3d_Camera
+        from OCP.gp import gp_Dir, gp_Pnt
+
+        if camera["projection"] != "orthographic":
+            raise ValueError("only orthographic workbench cameras are supported")
+        position = tuple(float(value) for value in camera["position"])
+        target = tuple(float(value) for value in camera["target"])
+        up = tuple(float(value) for value in camera["up"])
+        graphic_camera = view.Camera()
+        graphic_camera.SetProjectionType(Graphic3d_Camera.Projection_Orthographic)
+        graphic_camera.SetEye(gp_Pnt(*position))
+        graphic_camera.SetCenter(gp_Pnt(*target))
+        graphic_camera.SetUp(gp_Dir(*up))
+        graphic_camera.SetAspect(float(width) / float(height))
+        graphic_camera.SetScale(2.0 * float(camera["scale"]))
+        view.SetCamera(graphic_camera)
+        view.ZFitAll()
     view.Dump(str(png_path))
+
+
+def render_to_png(occ_shape, png_path, proj=(1, -1, 1), width=1024, height=1024):
+    """Render an OCP shape to a PNG file from a given projection direction.
+
+    This remains the original public renderer interface. Interactive workbench
+    rendering uses :func:`render_scene_to_png` for explicit cameras and sparse
+    highlights while standard views continue through these defaults.
+    """
+    render_scene_to_png(
+        occ_shape,
+        png_path,
+        proj=proj,
+        width=width,
+        height=height,
+    )
 
 
 def export_as_step(result, output_dir):
