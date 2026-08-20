@@ -1,0 +1,57 @@
+{
+  "fixture_id": "public48_08",
+  "capture_path": "experiments/public48/artifacts/full48_reviewed_v1/cases/08-3YH2WFSRM22W7DKT-1769177020-525719/run_01/routes/typed_focused/attempt_01_planner_model_call_01.json",
+  "capture_sha256": "446b130c5a135fba0c7fcba5bbeb258b5347e2176509fa0974b673a931852860",
+  "contract_sha256": "f80ecda2b3bee54e99987ad4c1afe1038fe97c009f5c722c46dd5bde3e6be733",
+  "expected_before_error": "A bounded-variants contract needs a free parameter",
+  "expected_route": "geometry_grounded",
+  "expected_rules": [
+    "route_from_fields"
+  ],
+  "contract": {
+    "objective": "Reduce the lever/link weight by adding a balanced set of through-cutouts in its unobstructed central planar web.",
+    "hard_constraints": [
+      "Create several new material-removing cutouts rather than modifying the existing pivot hole or hook/fork opening.",
+      "Place all cutout profiles wholly within the broad central web, with continuous material retained between every cutout and the outer perimeter.",
+      "Preserve the existing pivot-hole geometry, hook/fork opening, component envelope, and all functional end features.",
+      "Each new cutout must pass through the full host thickness."
+    ],
+    "invariants": [
+      "Retain one connected output solid.",
+      "Do not alter the existing functional openings at either end of the lever.",
+      "Do not enlarge, relocate, or close the existing pivot hole or hook/fork opening.",
+      "Keep the source component identity and overall external perimeter unchanged except for the new internal through-cutout boundaries."
+    ],
+    "parameters": [
+      {
+        "name": "cutout_count",
+        "source": "design_policy",
+        "value": 3,
+        "units": null,
+        "rationale": "The requester asked for several cutouts without an exact count; three balanced cutouts satisfies that request while limiting disruption to the tapered web."
+      },
+      {
+        "name": "cutout_profile",
+        "source": "design_policy",
+        "value": "circle",
+        "units": null,
+        "rationale": "Circular through-cutouts avoid sharp internal corners and are a conservative weight-relief profile for the available broad planar web."
+      },
+      {
+        "name": "cutout_extent",
+        "source": "geometry_derived",
+        "value": "through_all",
+        "units": null,
+        "rationale": "The source is a through-thickness lever web, so full-thickness cuts reduce weight on both broad faces and avoid blind pockets."
+      }
+    ],
+    "free_parameters": [],
+    "missing_decisions": [],
+    "assumptions": [
+      "The broad planar web represented by TG01 is a suitable host face for through-cutouts normal to the web.",
+      "A symmetric three-cutout arrangement distributed left, center, and right along the central web is an appropriate bounded weight-reduction policy.",
+      "Cutout size is discretionary because the instruction provides no explicit dimensions."
+    ],
+    "route": "bounded_variants"
+  }
+}

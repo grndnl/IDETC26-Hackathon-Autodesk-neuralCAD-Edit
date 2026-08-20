@@ -1,0 +1,56 @@
+{
+  "fixture_id": "public48_03",
+  "capture_path": "experiments/public48/artifacts/full48_reviewed_v1/cases/03-3YH2WFSRM22W7DKT-1769773481-491738/run_01/routes/typed_focused/attempt_01_planner_model_call_02.json",
+  "capture_sha256": "beac4bc2e164f658558f8ca8ff521e19aafcee4d62d8bb5dff18a0a23b772519",
+  "contract_sha256": "088b55ed4923053c29d6b8a2ed825a550a90477ea3adb46e019fefb3bf6f5570",
+  "expected_before_error": "Unresolved design decisions take precedence and require concept_branches",
+  "expected_route": "concept_branches",
+  "expected_rules": [
+    "route_from_fields"
+  ],
+  "contract": {
+    "objective": "Reshape every identified blue scissor-link arm outer profile into a long-hole/capsule form while retaining the pivot-hole centers and functional pivot relationships, then change every link-arm pivot-hole diameter uniformly by exactly 1 mm.",
+    "hard_constraints": [
+      "Apply the arm-profile treatment consistently to all matching blue scissor-link arms represented by candidate groups TG03, TG05, and TG08.",
+      "Preserve all three existing inner profiles on each selected link-arm face during outer-profile replacement.",
+      "Preserve pivot-hole centers and arm-to-pivot functional relationships.",
+      "The pivot-hole diameter change must be exactly 1 mm and uniform across the link-arm pivot-hole family.",
+      "Do not estimate dimensions from source images."
+    ],
+    "invariants": [
+      "The selected link arms remain source-owned components with their existing rear engagement geometry preserved.",
+      "The selected arm faces retain their three inner profiles during profile replacement.",
+      "No unrelated platform, pin, or base solids are edited."
+    ],
+    "parameters": [
+      {
+        "name": "pivot_hole_diameter_delta_mm",
+        "source": "explicit",
+        "value": 1,
+        "units": "mm",
+        "rationale": "The instruction explicitly requires a 1 mm diameter change."
+      },
+      {
+        "name": "pivot_hole_diameter_direction",
+        "source": "unresolved",
+        "value": null,
+        "units": null,
+        "rationale": "The instruction says to change the diameter by 1 mm but does not specify increase or decrease."
+      },
+      {
+        "name": "outer_profile_replacement",
+        "source": "explicit",
+        "value": "long-hole/capsule outer profile",
+        "units": null,
+        "rationale": "The instruction requests link-arm profiles shaped as long holes; semantic interpretation identifies a capsule outline between pivot ends."
+      }
+    ],
+    "free_parameters": [
+      "pivot_hole_diameter_direction"
+    ],
+    "missing_decisions": [
+      "Whether the uniform 1 mm pivot-hole diameter change is an increase or a decrease."
+    ],
+    "route": "bounded_variants"
+  }
+}

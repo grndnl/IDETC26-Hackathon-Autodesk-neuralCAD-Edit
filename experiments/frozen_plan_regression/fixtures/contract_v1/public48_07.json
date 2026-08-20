@@ -1,0 +1,51 @@
+{
+  "fixture_id": "public48_07",
+  "capture_path": "experiments/public48/artifacts/full48_reviewed_v1/cases/07-3YH2WFSRM22W7DKT-1769176912-388391/run_01/routes/typed_focused/attempt_01_planner_model_call_01.json",
+  "capture_sha256": "4be83e8faed6be0c0661c7f5707b5b2b90dadf62eb179a1365a14fd139258163",
+  "contract_sha256": "183d4302e2967720c06a157d4b9ad7a57021d89bb0f8447c3e84241c7cb4dcc2",
+  "expected_before_error": "A bounded-variants contract needs a free parameter",
+  "expected_route": "geometry_grounded",
+  "expected_rules": [
+    "route_from_fields"
+  ],
+  "contract": {
+    "objective": "Add a cylindrical pivot pin concentrically through the closed circular bearing bore at the rounded end of the link so the part can rotate about the bore axis.",
+    "hard_constraints": [
+      "The pin axis must be coaxial with the existing closed circular bearing bore, not with the open fork slot.",
+      "The pin must pass through the selected bearing bore faces and remain a usable rotational pivot.",
+      "A positive radial clearance must be retained between the bore and pin.",
+      "Do not alter the forked end, the link perimeter, or unrelated holes and faces."
+    ],
+    "invariants": [
+      "Preserve the existing solid component identity and all source geometry outside the bearing-bore pin feature.",
+      "Preserve the bearing bore axis and use it as the pivot axis.",
+      "Create one connected pin feature associated with the bearing bore."
+    ],
+    "parameters": [
+      {
+        "name": "bearing_bore_radius_mm",
+        "source": "geometry_derived",
+        "value": 3.0,
+        "units": "mm",
+        "rationale": "The source inventory reports 3.0 mm as a recurring circular radius; the runtime selector restricts this to the minimum-X cylindrical bore, corresponding to the closed rounded-end bearing."
+      },
+      {
+        "name": "pin_clearance_mm",
+        "source": "design_policy",
+        "value": [
+          0.1,
+          0.2
+        ],
+        "units": "mm",
+        "rationale": "The request requires rotational capability but gives no clearance value; two small positive radial-clearance policies are provided as bounded alternatives."
+      }
+    ],
+    "free_parameters": [],
+    "missing_decisions": [],
+    "assumptions": [
+      "The circular bore at the rounded end is the intended bearing location identified by semantic hypothesis SH10.",
+      "The catalog clearance parameter is radial clearance between the source bearing bore and the new pin."
+    ],
+    "route": "bounded_variants"
+  }
+}
