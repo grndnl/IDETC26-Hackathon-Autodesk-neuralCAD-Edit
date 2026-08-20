@@ -1,12 +1,7 @@
-# CoDeFab — NeuralCAD Edit Harness
+# CoDeFab
 
 CAD editing harness and final competition submission for the IDETC 2026
 Autodesk neuralCAD-Edit Hackathon.
-
-The pipeline takes a STEP part plus a natural-language edit description, runs a
-multimodal, state-driven editing harness (view QC → intent → CadQuery code →
-execution → result QC), and produces a modified STEP/STL. Final competition
-results and scoring artifacts live under `submission/`.
 
 ## Requirements
 
