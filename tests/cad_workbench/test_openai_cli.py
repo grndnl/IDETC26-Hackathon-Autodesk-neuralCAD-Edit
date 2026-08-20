@@ -215,17 +215,21 @@ class OpenAICliTests(unittest.TestCase):
         self.assertTrue(result.ok)
 
     @patch.dict(os.environ, {"OPENAI_API_KEY": "sk-proj-test-secret123"})
-    def test_preflight_cli_selects_sol_without_exposing_key(self) -> None:
+    def test_preflight_cli_uses_sol_without_exposing_key(self) -> None:
         stdout = StringIO()
 
         with redirect_stdout(stdout):
-            exit_code = main(["preflight", "--model", "gpt-5.6-sol"])
+            exit_code = main(["preflight"])
 
         self.assertEqual(exit_code, 0)
         payload = json.loads(stdout.getvalue())
         self.assertEqual(payload["result"]["model"], "gpt-5.6-sol")
         self.assertEqual(payload["result"]["reasoning_effort"], "high")
         self.assertNotIn("sk-proj-test-secret123", stdout.getvalue())
+
+    def test_cli_does_not_expose_alternate_models(self) -> None:
+        with self.assertRaises(SystemExit):
+            main(["preflight", "--model", "gpt-5.6-terra"])
 
     @patch("src.cad_workbench.openai_cli.run_one_case")
     def test_run_cli_forwards_explicit_submission_mode(self, run_one_case) -> None:

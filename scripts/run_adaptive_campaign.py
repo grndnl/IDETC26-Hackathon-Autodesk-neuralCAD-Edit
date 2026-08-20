@@ -392,7 +392,6 @@ def _command(
     case_root: Path,
     *,
     python_executable: Path,
-    model: str,
     run_mode: str,
     max_estimated_cost_usd: float,
     portfolio_expansion_enabled: bool,
@@ -404,8 +403,6 @@ def _command(
         "-m",
         "src.cad_workbench.openai_cli",
         "run",
-        "--model",
-        model,
         "--run-mode",
         run_mode,
         "--task-json",
@@ -415,7 +412,7 @@ def _command(
         "--case-root",
         str(case_root),
         "--user-id",
-        f"{model}_adaptive_campaign",
+        f"{SCORE_FIRST_MODEL}_adaptive_campaign",
         "--render-size",
         "1024",
         "--max-estimated-cost-usd",
@@ -529,7 +526,6 @@ def _case_record(
             dataset_root,
             case_root,
             python_executable=python_executable,
-            model=model,
             run_mode=run_mode,
             max_estimated_cost_usd=max_estimated_cost_usd,
             portfolio_expansion_enabled=portfolio_expansion_enabled,
@@ -839,7 +835,6 @@ def main() -> None:
     )
     parser.add_argument("--expected-case-count", type=int, default=48)
     parser.add_argument("--request-id", action="append", dest="request_ids")
-    parser.add_argument("--model", default=SCORE_FIRST_MODEL)
     parser.add_argument("--run-mode", default="strict")
     parser.add_argument(
         "--portfolio-expansion-enabled",
@@ -875,7 +870,7 @@ def main() -> None:
                     args.artifact_root,
                     expected_case_count=args.expected_case_count,
                     request_ids=args.request_ids,
-                    model=args.model,
+                    model=SCORE_FIRST_MODEL,
                     run_mode=args.run_mode,
                     max_estimated_cost_usd=args.max_estimated_cost_usd,
                     maximum_concurrency=args.parallel_runs,
@@ -898,7 +893,7 @@ def main() -> None:
         max_workers=args.parallel_runs,
         expected_case_count=args.expected_case_count,
         request_ids=args.request_ids,
-        model=args.model,
+        model=SCORE_FIRST_MODEL,
         run_mode=args.run_mode,
         max_estimated_cost_usd=args.max_estimated_cost_usd,
         defer_evaluation=args.defer_evaluation,

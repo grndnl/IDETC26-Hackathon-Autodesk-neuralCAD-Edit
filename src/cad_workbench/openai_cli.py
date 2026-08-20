@@ -28,7 +28,6 @@ from .openai_config import (
     SCORE_FIRST_ARCHITECTURE_PROFILE,
     SCORE_FIRST_MAX_ESTIMATED_COST_USD,
     SCORE_FIRST_MODEL,
-    SUPPORTED_OPENAI_MODELS,
 )
 from .openai_orchestrator import (
     OpenAIOrchestrator,
@@ -358,17 +357,7 @@ def build_parser() -> argparse.ArgumentParser:
     prepare.add_argument("--output", type=Path, required=True)
     check = subparsers.add_parser("preflight")
     check.add_argument("--network", action="store_true")
-    check.add_argument(
-        "--model",
-        choices=SUPPORTED_OPENAI_MODELS,
-        default=SCORE_FIRST_MODEL,
-    )
     run = subparsers.add_parser("run")
-    run.add_argument(
-        "--model",
-        choices=SUPPORTED_OPENAI_MODELS,
-        default=SCORE_FIRST_MODEL,
-    )
     run.add_argument("--run-mode", choices=RUN_MODES, default="strict")
     run.add_argument("--task-json", type=Path, required=True)
     run.add_argument("--dataset-root", type=Path, required=True)
@@ -408,7 +397,7 @@ def main(argv: list[str] | None = None) -> int:
             )
             payload = {"ok": True, "result": task.to_data(), "error": None}
         elif args.command == "preflight":
-            config = OpenAIOrchestratorConfig.live_one_case(model=args.model)
+            config = OpenAIOrchestratorConfig.live_one_case(model=SCORE_FIRST_MODEL)
             result = preflight(config, network=args.network)
             payload = {
                 "ok": result.ok,
@@ -417,7 +406,7 @@ def main(argv: list[str] | None = None) -> int:
             }
         else:
             config = OpenAIOrchestratorConfig.live_one_case(
-                model=args.model,
+                model=SCORE_FIRST_MODEL,
                 run_mode=args.run_mode,
                 architecture_profile=SCORE_FIRST_ARCHITECTURE_PROFILE,
             )

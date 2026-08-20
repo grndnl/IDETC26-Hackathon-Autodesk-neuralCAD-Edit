@@ -189,6 +189,7 @@ class AdaptiveCampaignTests(unittest.TestCase):
         self.assertTrue(
             all("--architecture-profile" not in command for command in runner.commands)
         )
+        self.assertTrue(all("--model" not in command for command in runner.commands))
         self.assertTrue(
             all("--portfolio-expansion-enabled" in command for command in runner.commands)
         )
