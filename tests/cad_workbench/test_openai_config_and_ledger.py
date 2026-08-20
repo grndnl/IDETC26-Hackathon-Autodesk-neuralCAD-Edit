@@ -37,12 +37,6 @@ class OpenAIConfigTests(unittest.TestCase):
                 "reasoning_summary": "auto",
                 "run_mode": "strict",
                 "critic_enabled": True,
-                "interpretation_scout_enabled": False,
-                "phase_checkpoints_enabled": False,
-                "scout_reasoning_effort": "high",
-                "scout_max_output_tokens": 16384,
-                "scout_correction_limit": 3,
-                "scout_views": ["toprightiso", "front", "top"],
                 "critic_reasoning_effort": "high",
                 "critic_max_output_tokens": 16384,
                 "critic_correction_limit": 2,
@@ -78,37 +72,22 @@ class OpenAIConfigTests(unittest.TestCase):
         with self.assertRaises(FrozenInstanceError):
             config.model = "other"  # type: ignore[misc]
 
-    def test_minimal_adaptive_profile_disables_the_dedicated_scout(self) -> None:
-        config = OpenAIOrchestratorConfig.live_one_case(
-            architecture_profile="minimal_adaptive"
-        )
+    def test_only_score_first_architecture_is_supported(self) -> None:
+        self.assertEqual(ARCHITECTURE_PROFILES, ("late_commitment_portfolio_v2",))
+        for retired_profile in ("legacy", "minimal_adaptive"):
+            with self.subTest(profile=retired_profile):
+                with self.assertRaisesRegex(ValueError, "architecture_profile"):
+                    OpenAIOrchestratorConfig(
+                        architecture_profile=retired_profile  # type: ignore[arg-type]
+                    )
 
-        self.assertEqual(
-            ARCHITECTURE_PROFILES,
-            ("legacy", "minimal_adaptive", "late_commitment_portfolio_v2"),
-        )
-        self.assertEqual(config.architecture_profile, "minimal_adaptive")
-        self.assertFalse(config.interpretation_scout_enabled)
-        self.assertEqual(
-            OpenAIOrchestratorConfig.from_data(config.to_data()), config
-        )
-
-    def test_legacy_config_without_architecture_profile_remains_readable(self) -> None:
-        data = OpenAIOrchestratorConfig.live_one_case(
-            architecture_profile="legacy"
-        ).to_data()
+    def test_config_without_profile_defaults_to_score_first(self) -> None:
+        data = OpenAIOrchestratorConfig.live_one_case().to_data()
         data.pop("architecture_profile")
 
         restored = OpenAIOrchestratorConfig.from_data(data)
 
-        self.assertEqual(restored.architecture_profile, "legacy")
-
-    def test_minimal_adaptive_profile_rejects_a_dedicated_scout(self) -> None:
-        with self.assertRaisesRegex(ValueError, "interpretation_scout_enabled"):
-            OpenAIOrchestratorConfig(
-                architecture_profile="minimal_adaptive",
-                interpretation_scout_enabled=True,
-            )
+        self.assertEqual(restored.architecture_profile, "late_commitment_portfolio_v2")
 
     def test_live_profile_selects_sol_with_matching_prices(self) -> None:
         config = OpenAIOrchestratorConfig.live_one_case(model="gpt-5.6-sol")
@@ -122,20 +101,12 @@ class OpenAIConfigTests(unittest.TestCase):
         self.assertIsNone(config.max_wall_time_seconds)
         self.assertEqual(config.prices, PriceSchedule.sol_2026_08_15())
 
-    def test_minimal_live_profile_bounds_local_trials_without_two_attempt_cap(self) -> None:
-        config = OpenAIOrchestratorConfig.live_one_case(
-            model="gpt-5.6-sol", architecture_profile="minimal_adaptive"
-        )
-
-        self.assertEqual(config.max_candidate_trials, 64)
-
     def test_late_commitment_profile_uses_independent_portfolio_budgets(self) -> None:
         config = OpenAIOrchestratorConfig.live_one_case(
             model="gpt-5.6-sol",
             architecture_profile="late_commitment_portfolio_v2",
         )
 
-        self.assertFalse(config.interpretation_scout_enabled)
         self.assertEqual(config.max_candidate_trials, 64)
         self.assertEqual(config.portfolio_candidate_limit, 2)
         self.assertEqual(config.portfolio_expansion_limit, 1)
@@ -159,8 +130,6 @@ class OpenAIConfigTests(unittest.TestCase):
             OpenAIOrchestratorConfig(max_model_turns=0)
         with self.assertRaisesRegex(ValueError, "worker_timeout_seconds"):
             OpenAIOrchestratorConfig(worker_timeout_seconds=0)
-        with self.assertRaisesRegex(ValueError, "scout_correction_limit"):
-            OpenAIOrchestratorConfig(scout_correction_limit=0)
         with self.assertRaisesRegex(ValueError, "critic_correction_limit"):
             OpenAIOrchestratorConfig(critic_correction_limit=0)
         with self.assertRaisesRegex(
@@ -192,18 +161,6 @@ class OpenAIConfigTests(unittest.TestCase):
 
         self.assertEqual(upgraded.run_mode, "off")
         self.assertNotIn("design_intent_enabled", upgraded.to_data())
-
-    def test_config_rejects_invalid_scout_controls(self) -> None:
-        with self.assertRaisesRegex(ValueError, "interpretation_scout_enabled"):
-            OpenAIOrchestratorConfig(interpretation_scout_enabled=1)  # type: ignore[arg-type]
-        with self.assertRaisesRegex(ValueError, "scout_max_output_tokens"):
-            OpenAIOrchestratorConfig(scout_max_output_tokens=0)
-        with self.assertRaisesRegex(ValueError, "scout_views"):
-            OpenAIOrchestratorConfig(scout_views=())
-
-    def test_config_rejects_non_boolean_phase_checkpoint_flag(self) -> None:
-        with self.assertRaisesRegex(ValueError, "phase_checkpoints_enabled"):
-            OpenAIOrchestratorConfig(phase_checkpoints_enabled=1)  # type: ignore[arg-type]
 
     def test_config_accepts_positive_bounded_run_limits(self) -> None:
         config = OpenAIOrchestratorConfig(
@@ -272,13 +229,8 @@ class RunLedgerTests(unittest.TestCase):
             set(code["protocol_versions"]),
             {
                 "solver_prompt",
-                "minimal_adaptive_solver_prompt",
-                "late_commitment_solver_prompt",
-                "decision_critic_prompt",
-                "minimal_candidate_critic_prompt",
-                "interpretation_scout_prompt",
-                "candidate_critic_prompt",
-                "request_contract_schema",
+                "selection_review_prompt",
+                "verification_review_prompt",
             },
         )
         dependencies = manifest["dependency_provenance"]
@@ -288,10 +240,7 @@ class RunLedgerTests(unittest.TestCase):
         self.assertEqual(
             {path.name for path in (self.root / "transcripts").glob("*.jsonl")},
             {
-                "scout.jsonl",
                 "solver.jsonl",
-                "decision_critic.jsonl",
-                "candidate_critic.jsonl",
                 "selection_reviewer.jsonl",
                 "verification_reviewer.jsonl",
             },
@@ -356,7 +305,7 @@ class RunLedgerTests(unittest.TestCase):
         )
 
         ledger.record_agent_usage(
-            "decision_critic",
+            "selection_reviewer",
             UsageTotals(input_tokens=10, cached_input_tokens=2, output_tokens=3),
         )
 
@@ -364,7 +313,7 @@ class RunLedgerTests(unittest.TestCase):
             (self.root / "openai_events.jsonl").read_text(encoding="utf-8")
         )
         self.assertEqual(event["kind"], "agent_usage")
-        self.assertEqual(event["agent_role"], "decision_critic")
+        self.assertEqual(event["agent_role"], "selection_reviewer")
         self.assertEqual(
             event["usage_increment"],
             {"input_tokens": 10, "cached_input_tokens": 2, "output_tokens": 3},
@@ -378,7 +327,7 @@ class RunLedgerTests(unittest.TestCase):
             self.root, task_id="request-1", config=self.config
         )
         ledger.record_api_request(
-            "candidate_critic",
+            "verification_reviewer",
             {
                 "model": "gpt-test",
                 "instructions": "Review sk-proj-secretvalue123456",
@@ -398,11 +347,11 @@ class RunLedgerTests(unittest.TestCase):
             },
         )
         ledger.append_transcript(
-            "candidate_critic",
+            "verification_reviewer",
             {"kind": "tool_execution", "name": "critic_python", "output": "ok"},
         )
 
-        text = (self.root / "transcripts/candidate_critic.jsonl").read_text(
+        text = (self.root / "transcripts/verification_reviewer.jsonl").read_text(
             encoding="utf-8"
         )
         records = [json.loads(line) for line in text.splitlines()]

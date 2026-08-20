@@ -56,7 +56,7 @@ class WorkbenchService:
         budget_guard: BudgetGuard | None = None,
         allow_worker_finish: bool = True,
         run_mode: RunMode = "off",
-        architecture_profile: ArchitectureProfile = "legacy",
+        architecture_profile: ArchitectureProfile = "late_commitment_portfolio_v2",
     ) -> None:
         if run_mode not in RUN_MODES:
             raise ValueError(f"run_mode must be one of {RUN_MODES}")

@@ -8,15 +8,9 @@ from typing import Literal, Mapping
 
 SUPPORTED_OPENAI_MODELS = ("gpt-5.6-terra", "gpt-5.6-sol")
 RUN_MODES = ("strict", "submission", "off")
-ARCHITECTURE_PROFILES = (
-    "legacy",
-    "minimal_adaptive",
-    "late_commitment_portfolio_v2",
-)
+ARCHITECTURE_PROFILES = ("late_commitment_portfolio_v2",)
 RunMode = Literal["strict", "submission", "off"]
-ArchitectureProfile = Literal[
-    "legacy", "minimal_adaptive", "late_commitment_portfolio_v2"
-]
+ArchitectureProfile = Literal["late_commitment_portfolio_v2"]
 SCORE_FIRST_MODEL = "gpt-5.6-sol"
 SCORE_FIRST_ARCHITECTURE_PROFILE = "late_commitment_portfolio_v2"
 SCORE_FIRST_MAX_ESTIMATED_COST_USD = 10.0
@@ -72,12 +66,6 @@ class OpenAIOrchestratorConfig:
     reasoning_summary: str = "auto"
     run_mode: RunMode = "strict"
     critic_enabled: bool = True
-    interpretation_scout_enabled: bool = False
-    phase_checkpoints_enabled: bool = False
-    scout_reasoning_effort: str = "high"
-    scout_max_output_tokens: int = 16384
-    scout_correction_limit: int = 3
-    scout_views: tuple[str, ...] = ("toprightiso", "front", "top")
     critic_reasoning_effort: str = "high"
     critic_max_output_tokens: int = 16384
     critic_correction_limit: int = 2
@@ -112,7 +100,6 @@ class OpenAIOrchestratorConfig:
             "model",
             "reasoning_effort",
             "reasoning_summary",
-            "scout_reasoning_effort",
             "critic_reasoning_effort",
         ):
             value = getattr(self, name)
@@ -138,17 +125,11 @@ class OpenAIOrchestratorConfig:
             "final_critic_input_token_allowance",
             "compact_critic_input_token_floor",
             "recovery_max_output_tokens",
-            "scout_max_output_tokens",
             "worker_timeout_seconds",
         ):
             _require_positive(name, getattr(self, name))
         if type(self.api_max_retries) is not int or self.api_max_retries < 0:
             raise ValueError("api_max_retries must be a nonnegative integer")
-        if (
-            type(self.scout_correction_limit) is not int
-            or self.scout_correction_limit <= 0
-        ):
-            raise ValueError("scout_correction_limit must be a positive integer")
         if (
             type(self.critic_correction_limit) is not int
             or self.critic_correction_limit <= 0
@@ -177,24 +158,6 @@ class OpenAIOrchestratorConfig:
             raise ValueError(
                 "critic_enabled cannot be false in strict or submission mode"
             )
-        if type(self.interpretation_scout_enabled) is not bool:
-            raise ValueError("interpretation_scout_enabled must be a boolean")
-        if (
-            self.architecture_profile
-            in {"minimal_adaptive", "late_commitment_portfolio_v2"}
-            and self.interpretation_scout_enabled
-        ):
-            raise ValueError(
-                "interpretation_scout_enabled must be false for this architecture profile"
-            )
-        if type(self.phase_checkpoints_enabled) is not bool:
-            raise ValueError("phase_checkpoints_enabled must be a boolean")
-        if (
-            type(self.scout_views) is not tuple
-            or not self.scout_views
-            or not all(isinstance(view, str) and view for view in self.scout_views)
-        ):
-            raise ValueError("scout_views must be a non-empty tuple of view names")
         if not isinstance(self.prices, PriceSchedule):
             raise ValueError("prices must be a PriceSchedule")
 
@@ -218,13 +181,7 @@ class OpenAIOrchestratorConfig:
             architecture_profile=architecture_profile,
             model=model,
             run_mode=run_mode,
-            interpretation_scout_enabled=architecture_profile == "legacy",
-            max_candidate_trials=(
-                64
-                if architecture_profile
-                in {"minimal_adaptive", "late_commitment_portfolio_v2"}
-                else None
-            ),
+            max_candidate_trials=64,
             prices=prices,
         )
 
@@ -233,7 +190,7 @@ class OpenAIOrchestratorConfig:
         """Read current configuration or upgrade the legacy intent switch."""
 
         values = dict(data)
-        values.setdefault("architecture_profile", "legacy")
+        values.setdefault("architecture_profile", SCORE_FIRST_ARCHITECTURE_PROFILE)
         legacy_intent = values.pop("design_intent_enabled", None)
         if "run_mode" not in values:
             if type(legacy_intent) is not bool:
@@ -250,9 +207,6 @@ class OpenAIOrchestratorConfig:
         prices = values.get("prices")
         if isinstance(prices, Mapping):
             values["prices"] = PriceSchedule(**dict(prices))
-        scout_views = values.get("scout_views")
-        if isinstance(scout_views, list):
-            values["scout_views"] = tuple(scout_views)
         try:
             return cls(**values)
         except TypeError as error:
@@ -268,12 +222,6 @@ class OpenAIOrchestratorConfig:
             "reasoning_summary": self.reasoning_summary,
             "run_mode": self.run_mode,
             "critic_enabled": self.critic_enabled,
-            "interpretation_scout_enabled": self.interpretation_scout_enabled,
-            "phase_checkpoints_enabled": self.phase_checkpoints_enabled,
-            "scout_reasoning_effort": self.scout_reasoning_effort,
-            "scout_max_output_tokens": self.scout_max_output_tokens,
-            "scout_correction_limit": self.scout_correction_limit,
-            "scout_views": list(self.scout_views),
             "critic_reasoning_effort": self.critic_reasoning_effort,
             "critic_max_output_tokens": self.critic_max_output_tokens,
             "critic_correction_limit": self.critic_correction_limit,

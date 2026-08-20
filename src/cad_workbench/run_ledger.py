@@ -15,20 +15,14 @@ from .contracts import WorkbenchFailure
 from .openai_config import OpenAIOrchestratorConfig, UsageTotals
 
 STAGE_NAMES = frozenset(
-    {"scout", "solver", "critic", "recovery", "render", "finalize"}
+    {"solver", "critic", "recovery", "render", "finalize"}
 )
 AGENT_ROLES = frozenset(
     {
-        "scout",
         "solver",
-        "decision_critic",
-        "candidate_critic",
         "selection_reviewer",
         "verification_reviewer",
     }
-)
-_BASE_AGENT_ROLES = frozenset(
-    {"scout", "solver", "decision_critic", "candidate_critic"}
 )
 REVIEW_PHASES = frozenset({"portfolio_selection", "trial_verification"})
 
@@ -51,26 +45,14 @@ def capture_code_provenance(repo_root: Path | None = None) -> dict[str, object]:
     """Capture the exact checkout and model-facing protocol versions."""
 
     requested_root = Path(repo_root or Path(__file__).resolve().parents[2]).resolve()
-    from .critic import CRITIC_PROMPT_VERSION
-    from .decision_critic_session import DECISION_CRITIC_PROMPT_VERSION
-    from .interpretation import SCOUT_PROMPT_VERSION
-    from .minimal_candidate_critic import MINIMAL_CANDIDATE_CRITIC_PROMPT_VERSION
-    from .openai_prompt import (
-        LATE_COMMITMENT_SYSTEM_PROMPT_VERSION,
-        MINIMAL_ADAPTIVE_SYSTEM_PROMPT_VERSION,
-        SYSTEM_PROMPT_VERSION,
-    )
-    from .request_contract import CURRENT_CONTRACT_SCHEMA_VERSION
+    from .openai_prompt import LATE_COMMITMENT_SYSTEM_PROMPT_VERSION
+    from .portfolio_selection_review import SELECTION_REVIEW_PROMPT_VERSION
+    from .trial_verification_review import TRIAL_VERIFICATION_PROMPT_VERSION
 
     protocols = {
-        "solver_prompt": SYSTEM_PROMPT_VERSION,
-        "minimal_adaptive_solver_prompt": MINIMAL_ADAPTIVE_SYSTEM_PROMPT_VERSION,
-        "late_commitment_solver_prompt": LATE_COMMITMENT_SYSTEM_PROMPT_VERSION,
-        "decision_critic_prompt": DECISION_CRITIC_PROMPT_VERSION,
-        "minimal_candidate_critic_prompt": MINIMAL_CANDIDATE_CRITIC_PROMPT_VERSION,
-        "interpretation_scout_prompt": SCOUT_PROMPT_VERSION,
-        "candidate_critic_prompt": CRITIC_PROMPT_VERSION,
-        "request_contract_schema": CURRENT_CONTRACT_SCHEMA_VERSION,
+        "solver_prompt": LATE_COMMITMENT_SYSTEM_PROMPT_VERSION,
+        "selection_review_prompt": SELECTION_REVIEW_PROMPT_VERSION,
+        "verification_review_prompt": TRIAL_VERIFICATION_PROMPT_VERSION,
     }
     try:
         worktree_root = Path(
@@ -207,10 +189,7 @@ class RunLedger:
             ) from error
         transcripts = case_root / "transcripts"
         transcripts.mkdir(exist_ok=False)
-        transcript_roles = set(_BASE_AGENT_ROLES)
-        if config.architecture_profile == "late_commitment_portfolio_v2":
-            transcript_roles.update({"selection_reviewer", "verification_reviewer"})
-        for role in sorted(transcript_roles):
+        for role in sorted(AGENT_ROLES):
             (transcripts / f"{role}.jsonl").touch(exist_ok=False)
         return cls(case_root, manifest_path, events_path)
 

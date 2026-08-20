@@ -13,12 +13,8 @@ from typing import Protocol
 from openai import OpenAI
 
 from .contracts import WorkbenchFailure
-from .critic_session import CriticSession
-from .decision_critic_session import DecisionCriticSession
-from .interpretation_session import ScoutSession
 from .late_commitment_runtime import LateCommitmentRuntime
 from .late_commitment_store import LateCommitmentArtifactStore
-from .minimal_candidate_critic import MinimalCandidateCriticSession
 from .openai_config import OpenAIOrchestratorConfig, UsageTotals
 from .openai_media import RenderAttachmentBuilder
 from .openai_prompt import (
@@ -201,22 +197,19 @@ class OpenAIOrchestrator:
         self.usage = UsageTotals()
         self.stage_usage = {
             stage: UsageTotals()
-            for stage in ("scout", "solver", "critic", "recovery", "render", "finalize")
+            for stage in ("solver", "critic", "recovery", "render", "finalize")
         }
         self.agent_usage = {
             role: UsageTotals()
             for role in (
-                "scout",
                 "solver",
-                "decision_critic",
-                "candidate_critic",
                 "selection_reviewer",
                 "verification_reviewer",
             )
         }
         self.stage_metrics: dict[str, dict[str, object]] = {
             stage: {"count": 0, "elapsed_seconds": 0.0}
-            for stage in ("scout", "solver", "critic", "recovery", "render", "finalize")
+            for stage in ("solver", "critic", "recovery", "render", "finalize")
         }
         self.response_count = 0
         self._protocol_errors = 0
@@ -234,16 +227,12 @@ class OpenAIOrchestrator:
             repair_limit=config.portfolio_repair_limit,
             expansion_limit=config.portfolio_expansion_limit,
         )
-        self.late_runtime = (
-            LateCommitmentRuntime(
-                runtime.service,
-                self.late_store,
-                _SelectionRunner(self),
-                _VerificationRunner(self),
-                expansion_enabled=config.portfolio_expansion_enabled,
-            )
-            if config.architecture_profile == "late_commitment_portfolio_v2"
-            else None
+        self.late_runtime = LateCommitmentRuntime(
+            runtime.service,
+            self.late_store,
+            _SelectionRunner(self),
+            _VerificationRunner(self),
+            expansion_enabled=config.portfolio_expansion_enabled,
         )
         self.router = OpenAIToolRouter(
             runtime,
@@ -259,39 +248,7 @@ class OpenAIOrchestrator:
                 "orchestrator_already_run", "an orchestrator instance can run only once"
             )
         self._ran = True
-        scout_artifact: dict[str, object] | None = None
         try:
-            if (
-                self.config.interpretation_scout_enabled
-                and self.runtime.service.semantic_gates_enabled
-            ):
-                scout_session = ScoutSession(
-                    self.runtime.service,
-                    self.config,
-                    self.ledger,
-                    self.transport,
-                    initial_usage=self.usage,
-                )
-                scout_started = time.monotonic()
-                try:
-                    scout_result = scout_session.run()
-                except BaseException:
-                    self.usage = self.usage.add(**scout_session.usage.to_data())
-                    self.record_usage("scout", scout_session.usage)
-                    self.record_agent_usage("scout", scout_session.usage)
-                    self._record_stage_activity(
-                        "scout", elapsed_seconds=time.monotonic() - scout_started
-                    )
-                    raise
-                self.usage = self.usage.add(**scout_result.usage.to_data())
-                self.record_usage("scout", scout_result.usage)
-                self.record_agent_usage("scout", scout_result.usage)
-                self._record_stage_activity(
-                    "scout", elapsed_seconds=time.monotonic() - scout_started
-                )
-                scout_artifact = self.runtime.service.read_evidence(
-                    scout_result.evidence_id
-                )
             render_started = time.monotonic()
             initial_render = self.runtime.service.viewport.standard("toprightiso")
             self._record_stage_activity(
@@ -306,22 +263,12 @@ class OpenAIOrchestrator:
                 shared_start_context=(
                     self.runtime.service.shared_start_context().to_agent_data()
                 ),
-                interpretation_scout=scout_artifact,
-                request_contract_shadow=(
-                    None
-                    if self.config.architecture_profile
-                    in {"minimal_adaptive", "late_commitment_portfolio_v2"}
-                    else self.runtime.service.shadow_contract_projection()
-                ),
-                architecture_profile=self.config.architecture_profile,
             )
         except WorkbenchFailure as error:
             if error.code == "estimated_cost_budget_exhausted":
                 return self._stop("estimated_cost_budget_exhausted", error)
             if error.code == "wall_time_budget_exhausted":
                 return self._stop("wall_time_budget_exhausted", error)
-            if error.code.startswith("scout_"):
-                return self._stop("scout_failed", error)
             return self._stop("initialization_failed", error)
 
         attached_render_ids = {initial_render.render_id}
@@ -429,8 +376,6 @@ class OpenAIOrchestrator:
                 new_review_ids: list[str] = []
                 new_comparison_ids: list[str] = []
                 new_atlas_ids: list[str] = []
-                checkpoint_reason: str | None = None
-                checkpoint_evidence: dict[str, object] = {}
                 for call in calls:
                     call_id = getattr(call, "call_id", None)
                     name = getattr(call, "name", None)
@@ -442,25 +387,11 @@ class OpenAIOrchestrator:
                     )
                     tool_started = time.monotonic()
                     try:
-                        if (
-                            name == "finish_snapshot"
-                            and self.config.run_mode != "off"
-                            and self.config.critic_enabled
-                            and self.router.finish_requires_critic(arguments)
-                        ):
-                            execution = self.router.defer_finish(
-                                call_id, arguments, self._run_critic
-                            )
-                        else:
-                            execution = self.router.execute(call_id, name, arguments)
+                        execution = self.router.execute(call_id, name, arguments)
                     except KeyboardInterrupt:
                         return self._stop("interrupted")
                     except WorkbenchFailure as error:
                         tool_elapsed = max(0.0, time.monotonic() - tool_started)
-                        if name == "finish_snapshot":
-                            self._record_stage_activity(
-                                "finalize", count=1, elapsed_seconds=tool_elapsed
-                            )
                         if not isinstance(call_id, str) or not call_id:
                             return self._stop("tool_protocol_error", error)
                         terminal = self._tool_failure_stop(name, error)
@@ -499,46 +430,6 @@ class OpenAIOrchestrator:
                                 "source_response_id": response_id,
                             }
                         )
-                    if execution.name == "finish_snapshot" and isinstance(
-                        execution.output.get("state"), str
-                    ):
-                        self._finalization_state_history.append(
-                            {
-                                "state": execution.output["state"],
-                                "candidate_snapshot_id": execution.output.get(
-                                    "candidate_snapshot_id"
-                                ),
-                                "critic_evidence_id": execution.output.get(
-                                    "critic_evidence_id"
-                                ),
-                                "call_id": call_id,
-                            }
-                        )
-                        if (
-                            self.config.architecture_profile == "minimal_adaptive"
-                            and execution.output["state"] == "REVIEW_UNAVAILABLE"
-                        ):
-                            return self._stop(
-                                "critic_failed",
-                                WorkbenchFailure(
-                                    "critic_review_unavailable",
-                                    "strict mode cannot finalize after the bounded review outage",
-                                ),
-                            )
-                        result_payload = execution.output.get("result")
-                        if (
-                            self.config.architecture_profile == "minimal_adaptive"
-                            and execution.output["state"] == "REVISION_REQUIRED"
-                            and isinstance(result_payload, dict)
-                            and result_payload.get("repair_remaining") == 0
-                        ):
-                            return self._stop(
-                                "critic_failed",
-                                WorkbenchFailure(
-                                    "critic_confirmed_candidate_defect",
-                                    "Critic confirmed a candidate defect after the allowed repair",
-                                ),
-                            )
                     if (
                         execution.created_render_ids
                         or execution.created_review_ids
@@ -553,48 +444,6 @@ class OpenAIOrchestrator:
                             "finalize", count=1, elapsed_seconds=tool_elapsed
                         )
                     next_input.append(execution.response_item())
-                    if execution.name == "record_edit_decision":
-                        result = execution.output.get("result")
-                        if (
-                            isinstance(result, dict)
-                            and result.get("interpretation_challenge_required") is True
-                        ):
-                            revision_id = result.get("revision_id")
-                            if not isinstance(revision_id, str):
-                                return self._stop(
-                                    "tool_protocol_error",
-                                    WorkbenchFailure(
-                                        "tool_protocol_error",
-                                        "decision tool returned no revision identity",
-                                    ),
-                                )
-                            decision_review = self._run_decision_critic(revision_id)
-                            next_input.append(
-                                {
-                                    "role": "user",
-                                    "content": [
-                                        {
-                                            "type": "input_text",
-                                            "text": json.dumps(
-                                                {
-                                                    "observation_type": (
-                                                        "decision_critic_feedback"
-                                                    ),
-                                                    "result": decision_review,
-                                                    "instruction": (
-                                                        "Continue with the accepted decision, "
-                                                        "or revise it before editing when the "
-                                                        "review requires revision."
-                                                    ),
-                                                },
-                                                ensure_ascii=False,
-                                                sort_keys=True,
-                                                separators=(",", ":"),
-                                            ),
-                                        }
-                                    ],
-                                }
-                            )
                     for render_id in execution.created_render_ids:
                         if render_id not in attached_render_ids:
                             attached_render_ids.add(render_id)
@@ -605,46 +454,6 @@ class OpenAIOrchestrator:
                         new_comparison_ids.append(comparison_id)
                     for atlas_id in execution.created_atlas_ids:
                         new_atlas_ids.append(atlas_id)
-                    if (
-                        self.config.phase_checkpoints_enabled
-                        and execution.created_snapshot_ids
-                    ):
-                        checkpoint_reason = "accepted_candidate"
-                        checkpoint_evidence = {
-                            "snapshot_ids": list(execution.created_snapshot_ids)
-                        }
-                    if (
-                        self.config.phase_checkpoints_enabled
-                        and execution.name == "finish_snapshot"
-                        and execution.output.get("executed") is True
-                        and execution.output.get("finalized") is False
-                    ):
-                        result = execution.output.get("result")
-                        if isinstance(result, dict) and result.get(
-                            "finalization_deferred"
-                        ):
-                            review = result.get("critic_review")
-                            recommendation = (
-                                review.get("recommendation")
-                                if isinstance(review, dict)
-                                else None
-                            )
-                            if recommendation != "finalize" or result.get(
-                                "open_blocking_findings"
-                            ) or result.get("open_material_questions"):
-                                checkpoint_reason = "adverse_critic"
-                                checkpoint_evidence = {
-                                    "critic_evidence_id": result.get(
-                                        "critic_evidence_id"
-                                    ),
-                                    "recommendation": recommendation,
-                                    "open_blocking_findings": result.get(
-                                        "open_blocking_findings", []
-                                    ),
-                                    "open_material_questions": result.get(
-                                        "open_material_questions", []
-                                    ),
-                                }
                     if execution.finalized_snapshot_id is not None:
                         return self._success(
                             execution.finalized_snapshot_id,
@@ -671,12 +480,6 @@ class OpenAIOrchestrator:
                         and execution.output.get("state")
                         in {"EXPANSION_REQUIRED", "REPAIR_REQUIRED"}
                     ):
-                        self._recovery_turns_remaining = max(
-                            self._recovery_turns_remaining, 1
-                        )
-                    if execution.name == "finish_snapshot" and execution.output.get(
-                        "state"
-                    ) in {"REVISION_REQUIRED", "UNVERIFIED_SELECTION_REQUIRED"}:
                         self._recovery_turns_remaining = max(
                             self._recovery_turns_remaining, 1
                         )
@@ -714,49 +517,8 @@ class OpenAIOrchestrator:
                             ),
                         }
                     )
-                if checkpoint_reason is None:
-                    pending_input = next_input
-                    previous_response_id = response_id
-                else:
-                    media_items = [
-                        item for item in next_input if item.get("role") == "user"
-                    ]
-                    pending_input = [
-                        {
-                            "role": "user",
-                            "content": [
-                                {
-                                    "type": "input_text",
-                                    "text": json.dumps(
-                                        {
-                                            "observation_type": "phase_checkpoint",
-                                            "reason": checkpoint_reason,
-                                            "evidence": checkpoint_evidence,
-                                            "workbench_status": self.router._status(),
-                                            "instruction": (
-                                                "Continue autonomously from registered "
-                                                "evidence. Read full artifacts explicitly "
-                                                "when needed."
-                                            ),
-                                        },
-                                        sort_keys=True,
-                                        separators=(",", ":"),
-                                    ),
-                                }
-                            ],
-                        },
-                        *media_items,
-                    ]
-                    previous_response_id = None
-                    reminder_sent = False
-                    self.ledger.append(
-                        {
-                            "kind": "phase_checkpoint_started",
-                            "reason": checkpoint_reason,
-                            "source_response_id": response_id,
-                            "evidence": checkpoint_evidence,
-                        }
-                    )
+                pending_input = next_input
+                previous_response_id = response_id
                 continue
 
             if not isinstance(response_id, str) or not response_id:
@@ -772,14 +534,8 @@ class OpenAIOrchestrator:
                         {
                             "type": "input_text",
                             "text": (
-                                (
-                                    "The CAD task is not complete until you submit "
-                                    "a retained candidate portfolio or requested repair."
-                                    if self.config.architecture_profile
-                                    == "late_commitment_portfolio_v2"
-                                    else "The CAD task is not complete until you call "
-                                    "finish_snapshot with the accepted snapshot ID."
-                                )
+                                "The CAD task is not complete until you submit "
+                                "a retained candidate portfolio or requested repair."
                             ),
                         }
                     ],
@@ -787,133 +543,7 @@ class OpenAIOrchestrator:
             ]
 
     def _no_progress_stop_reason(self) -> str:
-        if self.config.architecture_profile == "late_commitment_portfolio_v2":
-            return "model_stopped_without_portfolio_submission"
-        snapshot = self.runtime.controller.current
-        record = self.runtime.service.latest_critic_evidence(
-            snapshot.snapshot_id, snapshot.intent_revision_id
-        )
-        if record is None:
-            return "model_stopped_without_finalizing"
-        if self.config.run_mode == "submission" and any(
-            item.status in {"OPEN", "UNVERIFIED_SELECTION"}
-            and item.materiality == "GEOMETRY_CHANGING"
-            for item in self.runtime.controller.obligations.current
-        ):
-            return "submission_selection_required"
-        state = record.get("finding_state")
-        if isinstance(state, dict) and state.get("open_blocking_findings"):
-            return "strict_blocked_by_critic"
-        review = record.get("review")
-        if isinstance(review, dict) and review.get("recommendation") != "finalize":
-            return "strict_blocked_by_critic"
-        if record.get("status") == "REVISION_REQUIRED":
-            return "strict_blocked_by_critic"
-        model_review = record.get("model_review")
-        if isinstance(model_review, dict) and model_review.get("verdict") == "REVISE":
-            return "strict_blocked_by_critic"
-        return "model_stopped_without_finalizing"
-
-    def _run_critic(self, snapshot_id: str) -> dict[str, object]:
-        if self.config.architecture_profile == "minimal_adaptive":
-            revision_id = self.runtime.service.edit_decisions.current_revision_id()
-            session = MinimalCandidateCriticSession(
-                self.runtime.service,
-                self.config,
-                self.ledger,
-                self.transport,
-                initial_usage=self.usage,
-            )
-            started = time.monotonic()
-            try:
-                result = session.run(snapshot_id, revision_id)
-            except BaseException:
-                self.usage = self.usage.add(**session.usage.to_data())
-                self.record_usage("critic", session.usage)
-                self.record_agent_usage("candidate_critic", session.usage)
-                self._record_stage_activity(
-                    "critic", count=1, elapsed_seconds=time.monotonic() - started
-                )
-                raise
-            self.usage = self.usage.add(**result.usage.to_data())
-            self._critic_contract_corrections += result.correction_count
-            self.record_usage("critic", result.usage)
-            self.record_agent_usage("candidate_critic", result.usage)
-            self._record_stage_activity(
-                "critic", count=1, elapsed_seconds=time.monotonic() - started
-            )
-            return {
-                "evidence_id": result.evidence_id,
-                "status": result.status,
-                "model_review": result.model_review,
-                "decision_revision_id": result.decision_revision_id,
-                "limitation": result.limitation,
-            }
-        session = CriticSession(
-            self.runtime.service,
-            self.config,
-            self.ledger,
-            self.transport,
-            initial_usage=self.usage,
-        )
-        started = time.monotonic()
-        try:
-            result = session.run(snapshot_id)
-        except BaseException:
-            self._critic_contract_corrections += session.contract_correction_count
-            self._critic_correction_signatures.extend(
-                session.contract_correction_signatures
-            )
-            self.usage = self.usage.add(**session.usage.to_data())
-            self.record_usage("critic", session.usage)
-            self.record_agent_usage("candidate_critic", session.usage)
-            self._record_stage_activity(
-                "critic", elapsed_seconds=time.monotonic() - started
-            )
-            raise
-        self.usage = self.usage.add(**result.usage.to_data())
-        self._critic_contract_corrections += session.contract_correction_count
-        self._critic_correction_signatures.extend(
-            session.contract_correction_signatures
-        )
-        self.record_usage("critic", result.usage)
-        self.record_agent_usage("candidate_critic", result.usage)
-        self._record_stage_activity(
-            "critic", elapsed_seconds=time.monotonic() - started
-        )
-        artifact = self.runtime.service.read_evidence(result.evidence_id)
-        return {
-            "evidence_id": result.evidence_id,
-            "review": result.review,
-            "finding_state": artifact.get("finding_state"),
-        }
-
-    def _run_decision_critic(self, revision_id: str) -> dict[str, object]:
-        session = DecisionCriticSession(
-            self.runtime.service,
-            self.config,
-            self.ledger,
-            self.transport,
-            initial_usage=self.usage,
-        )
-        started = time.monotonic()
-        try:
-            result = session.run(revision_id)
-        except BaseException:
-            self.usage = self.usage.add(**session.usage.to_data())
-            self.record_usage("critic", session.usage)
-            self.record_agent_usage("decision_critic", session.usage)
-            self._record_stage_activity(
-                "critic", count=1, elapsed_seconds=time.monotonic() - started
-            )
-            raise
-        self.usage = self.usage.add(**result.usage.to_data())
-        self.record_usage("critic", result.usage)
-        self.record_agent_usage("decision_critic", result.usage)
-        self._record_stage_activity(
-            "critic", count=1, elapsed_seconds=time.monotonic() - started
-        )
-        return result.feedback()
+        return "model_stopped_without_portfolio_submission"
 
     def _before_request_stop(self) -> OrchestrationResult | None:
         guard = self.runtime.service.budget_guard
@@ -1073,8 +703,6 @@ class OpenAIOrchestrator:
             return None
         if error.code.startswith("critic_"):
             return self._stop("critic_failed", error)
-        if name == "finish_snapshot":
-            return self._stop("finalization_failed", error)
         if error.code != "tool_protocol_error":
             return self._stop("tool_execution_failed", error)
         return None
@@ -1121,45 +749,13 @@ class OpenAIOrchestrator:
     def reserve_finalization_budget(self) -> float:
         if self.config.run_mode == "off" or not self.config.critic_enabled:
             return 0.0
-        if self.config.architecture_profile == "late_commitment_portfolio_v2":
-            compact_packet = {
-                "request_text": self.runtime.controller.store.task.request_text,
-                "start_summary": self.runtime.controller.snapshots[0].summary.to_data(),
-                "trial_count": len(self.runtime.controller.trials),
-            }
-            input_tokens = estimate_input_tokens(compact_packet)
-            return 2.0 * self.config.measured_critic_reserve_usd(input_tokens)
-        snapshot_id = self.runtime.controller.current.snapshot_id
-        try:
-            if not self.router.finish_requires_critic(
-                json.dumps({"snapshot_id": snapshot_id})
-            ):
-                return 0.0
-        except WorkbenchFailure:
-            # Invalid or incomplete semantic state still requires a fresh review.
-            pass
-        if self.config.architecture_profile == "minimal_adaptive":
-            try:
-                decision = self.runtime.service.edit_decisions.read().to_data()
-            except WorkbenchFailure:
-                decision = None
-            compact_packet = {
-                "request_text": self.runtime.controller.store.task.request_text,
-                "candidate_summary": self.runtime.controller.current.summary.to_data(),
-                "edit_decision": decision,
-            }
-        else:
-            compact_packet = {
-                "request_text": self.runtime.controller.store.task.request_text,
-                "candidate_summary": self.runtime.controller.current.summary.to_data(),
-                "questions": self.runtime.controller.questions.current_state(),
-                "obligations": [
-                    item.to_data()
-                    for item in self.runtime.controller.obligations.current
-                ],
-            }
+        compact_packet = {
+            "request_text": self.runtime.controller.store.task.request_text,
+            "start_summary": self.runtime.controller.snapshots[0].summary.to_data(),
+            "trial_count": len(self.runtime.controller.trials),
+        }
         input_tokens = estimate_input_tokens(compact_packet)
-        return self.config.measured_critic_reserve_usd(input_tokens)
+        return 2.0 * self.config.measured_critic_reserve_usd(input_tokens)
 
     def record_usage(self, stage: str, usage: UsageTotals) -> None:
         current = self.stage_usage[stage]
@@ -1417,8 +1013,6 @@ class OpenAIOrchestrator:
 
     @staticmethod
     def _terminal_phase(reason: str) -> str:
-        if reason.startswith("scout_"):
-            return "scout"
         if reason.startswith("critic_") or reason in {
             "strict_blocked_by_critic",
             "submission_selection_required",

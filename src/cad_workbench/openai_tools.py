@@ -3,18 +3,10 @@
 from __future__ import annotations
 
 import json
-from collections.abc import Callable
 from dataclasses import dataclass
 
 from .client import CellResult
 from .contracts import WorkbenchFailure
-from .critic_findings import validate_finding_state
-from .edit_decision import (
-    CONFIDENCE_LEVELS,
-    DECISION_DIMENSIONS,
-    MAX_ALTERNATIVES_PER_CHOICE,
-    MAX_MATERIAL_CHOICES,
-)
 from .late_commitment_contracts import canonical_digest
 from .late_commitment_runtime import LateCommitmentRuntime
 from .openai_config import ARCHITECTURE_PROFILES, ArchitectureProfile
@@ -61,139 +53,7 @@ OPENAI_WORKBENCH_TOOLS = [
         {},
         [],
     ),
-    _function_tool(
-        "finish_snapshot",
-        (
-            "Request finalization of one accepted snapshot. The first request may "
-            "return a fresh independent critic review; after considering it, call "
-            "again to materialize the benchmark packet."
-        ),
-        {"snapshot_id": {"type": "string"}},
-        ["snapshot_id"],
-    ),
 ]
-
-_DECISION_FIELDS = (
-    "target",
-    "operation",
-    "parameters",
-    "placement",
-    "orientation",
-    "extent",
-    "feature_count",
-    "preservation",
-    "material_choices",
-    "evidence_ids",
-    "limitations",
-)
-
-_RECORD_EDIT_DECISION_TOOL = _function_tool(
-    "record_edit_decision",
-    "Register the Solver's canonical edit decision before candidate creation.",
-    {
-        "target": {"type": "string"},
-        "operation": {"type": "string"},
-        "parameters": {"type": "array", "items": {"type": "string"}},
-        "placement": {"type": ["string", "null"]},
-        "orientation": {"type": ["string", "null"]},
-        "extent": {"type": ["string", "null"]},
-        "feature_count": {"type": ["integer", "null"], "minimum": 1},
-        "preservation": {"type": "array", "items": {"type": "string"}},
-        "material_choices": {
-            "type": "array",
-            "maxItems": MAX_MATERIAL_CHOICES,
-            "items": {
-                "type": "object",
-                "properties": {
-                    "choice_id": {"type": "string"},
-                    "dimension": {
-                        "type": "string",
-                        "enum": sorted(DECISION_DIMENSIONS),
-                    },
-                    "materiality": {
-                        "type": "string",
-                        "enum": ["GEOMETRY_CHANGING"],
-                    },
-                    "confidence": {
-                        "type": "string",
-                        "enum": sorted(CONFIDENCE_LEVELS),
-                    },
-                    "fixed_context": {
-                        "type": "array",
-                        "items": {
-                            "type": "object",
-                            "properties": {
-                                "key": {"type": "string"},
-                                "value": {"type": "string"},
-                            },
-                            "required": ["key", "value"],
-                            "additionalProperties": False,
-                        },
-                    },
-                    "alternatives": {
-                        "type": "array",
-                        "minItems": 2,
-                        "maxItems": MAX_ALTERNATIVES_PER_CHOICE,
-                        "items": {
-                            "type": "object",
-                            "properties": {
-                                "alternative_id": {"type": "string"},
-                                "dimension_value": {"type": "string"},
-                                "evidence_ids": {
-                                    "type": "array",
-                                    "items": {"type": "string"},
-                                },
-                            },
-                            "required": [
-                                "alternative_id",
-                                "dimension_value",
-                                "evidence_ids",
-                            ],
-                            "additionalProperties": False,
-                        },
-                    },
-                    "selected_alternative_id": {"type": "string"},
-                    "rationale": {"type": "string"},
-                    "evidence_ids": {
-                        "type": "array",
-                        "items": {"type": "string"},
-                    },
-                    "limitations": {
-                        "type": "array",
-                        "items": {"type": "string"},
-                    },
-                },
-                "required": [
-                    "choice_id",
-                    "dimension",
-                    "materiality",
-                    "confidence",
-                    "fixed_context",
-                    "alternatives",
-                    "selected_alternative_id",
-                    "rationale",
-                    "evidence_ids",
-                    "limitations",
-                ],
-                "additionalProperties": False,
-            },
-        },
-        "evidence_ids": {"type": "array", "items": {"type": "string"}},
-        "limitations": {"type": "array", "items": {"type": "string"}},
-    },
-    list(_DECISION_FIELDS),
-)
-
-_MINIMAL_FINISH_SNAPSHOT_TOOL = _function_tool(
-    "finish_snapshot",
-    (
-        "Request finalization of one accepted snapshot. The harness runs any "
-        "required independent review and immediately materializes an accepted "
-        "candidate; an adverse review instead returns bounded repair guidance."
-    ),
-    {"snapshot_id": {"type": "string"}},
-    ["snapshot_id"],
-)
 
 _REQUEST_FACT_FIELDS = (
     "literal_clauses",
@@ -372,23 +232,15 @@ def openai_workbench_tools(
 ) -> list[dict[str, object]]:
     """Return the exact model-facing tools for one architecture profile."""
 
-    if architecture_profile == "legacy":
-        return list(OPENAI_WORKBENCH_TOOLS)
-    if architecture_profile == "minimal_adaptive":
-        return [
-            *OPENAI_WORKBENCH_TOOLS[:-1],
-            _RECORD_EDIT_DECISION_TOOL,
-            _MINIMAL_FINISH_SNAPSHOT_TOOL,
-        ]
-    if architecture_profile == "late_commitment_portfolio_v2":
-        return [
-            *OPENAI_WORKBENCH_TOOLS[:-1],
-            _RECORD_REQUEST_FACTS_TOOL,
-            _RECORD_HYPOTHESIS_TOOL,
-            _SUBMIT_PORTFOLIO_TOOL,
-            _SUBMIT_REPAIR_TOOL,
-        ]
-    raise ValueError(f"architecture profile must be one of {ARCHITECTURE_PROFILES}")
+    if architecture_profile not in ARCHITECTURE_PROFILES:
+        raise ValueError(f"architecture profile must be one of {ARCHITECTURE_PROFILES}")
+    return [
+        *OPENAI_WORKBENCH_TOOLS,
+        _RECORD_REQUEST_FACTS_TOOL,
+        _RECORD_HYPOTHESIS_TOOL,
+        _SUBMIT_PORTFOLIO_TOOL,
+        _SUBMIT_REPAIR_TOOL,
+    ]
 
 
 @dataclass(frozen=True, slots=True)
@@ -422,7 +274,7 @@ class OpenAIToolRouter:
         ledger: RunLedger,
         *,
         max_output_chars: int,
-        architecture_profile: ArchitectureProfile = "legacy",
+        architecture_profile: ArchitectureProfile = "late_commitment_portfolio_v2",
         late_commitment_runtime: LateCommitmentRuntime | None = None,
     ) -> None:
         if type(max_output_chars) is not int or max_output_chars <= 0:
@@ -501,20 +353,6 @@ class OpenAIToolRouter:
                 name,
                 canonical,
                 {"ok": True, "result": self._status(), "error": None},
-            )
-        elif name == "record_edit_decision":
-            try:
-                result = self.runtime.service.record_edit_decision(parsed)
-            except (TypeError, ValueError) as error:
-                raise self._protocol_failure(
-                    "record_edit_decision arguments are invalid",
-                    details={"error": str(error)},
-                ) from error
-            execution = ToolExecution(
-                call_id,
-                name,
-                canonical,
-                {"ok": True, "result": result, "error": None},
             )
         elif name == "record_request_facts":
             assert self.late_commitment_runtime is not None
@@ -637,69 +475,6 @@ class OpenAIToolRouter:
                 finalized_snapshot_id=snapshot_id if isinstance(snapshot_id, str) else None,
                 final_paths=final_paths,
             )
-        elif name == "finish_snapshot":
-            guard = self.runtime.service.budget_guard
-            if guard is not None:
-                guard.require_time_remaining()
-            critic_record = self._critic_record(parsed["snapshot_id"])
-            resolution = self.runtime.service.require_finalizable(
-                parsed["snapshot_id"], critic_review=critic_record
-            )
-            if self.runtime.service.semantic_gates_enabled and critic_record is None:
-                raise WorkbenchFailure(
-                    "critic_required",
-                    "strict and submission finalization require registered critic evidence",
-                )
-            intent_decision = None
-            if self.runtime.service.legacy_semantic_gates_enabled:
-                snapshot = self.runtime.controller.store.snapshot(parsed["snapshot_id"])
-                current_revision = self.runtime.controller.intent.require_current()
-                assert snapshot.intent_revision_id is not None
-                assert snapshot.intent_hypothesis_id is not None
-                intent_decision = self.runtime.controller.intent.prepare_final_decision(
-                    selected_snapshot_id=snapshot.snapshot_id,
-                    candidate_revision_id=snapshot.intent_revision_id,
-                    final_revision_id=current_revision.revision_id,
-                    working_hypothesis_id=snapshot.intent_hypothesis_id,
-                    critic_evidence_id=resolution["critic_evidence_id"],
-                    critic_recommendation=resolution["critic_recommendation"],
-                    response_kind=resolution["response_kind"],
-                    override_id=resolution["override_id"],
-                )
-            final = self.runtime.controller.finish(
-                parsed["snapshot_id"],
-                intent_decision=intent_decision,
-                semantic_resolution=resolution.get("semantic_finalization"),
-            )
-            final_paths: dict[str, object] = {
-                "step": str(final.step_path),
-                "stl": str(final.stl_path),
-                "settings": str(final.settings_path),
-                "workbench": str(final.workbench_path),
-                "views": {key: str(path) for key, path in final.views.items()},
-            }
-            execution = ToolExecution(
-                call_id,
-                name,
-                canonical,
-                {
-                    "ok": True,
-                    "executed": True,
-                    "finalized": True,
-                    "state": "FINALIZED",
-                    "candidate_snapshot_id": final.snapshot_id,
-                    "critic_evidence_id": resolution.get("critic_evidence_id"),
-                    "next_action": None,
-                    "result": {
-                        "snapshot_id": final.snapshot_id,
-                        "final_paths": final_paths,
-                        "intent_resolution": resolution,
-                    },
-                    "error": None,
-                },
-                finalized_snapshot_id=final.snapshot_id,
-                final_paths=final_paths,
-            )
         else:
             raise self._protocol_failure(
                 "tool name is not allowlisted", details={"name": name}
@@ -775,281 +550,6 @@ class OpenAIToolRouter:
                 details=details,
             ) from error
 
-    def _critic_record(self, snapshot_id: str) -> dict[str, object] | None:
-        if self.architecture_profile == "minimal_adaptive":
-            revision_id = self.runtime.service.edit_decisions.current_revision_id()
-            return self.runtime.service.latest_minimal_candidate_review(
-                snapshot_id, revision_id
-            )
-        snapshot = self.runtime.controller.store.snapshot(snapshot_id)
-        return self.runtime.service.latest_critic_evidence(
-            snapshot_id, snapshot.intent_revision_id
-        )
-
-    def finish_requires_critic(self, arguments: str) -> bool:
-        parsed = self._parse_arguments("finish_snapshot", arguments)
-        if self.architecture_profile == "minimal_adaptive":
-            return self._critic_record(parsed["snapshot_id"]) is None
-        self.runtime.service.shadow_contract_projection(parsed["snapshot_id"])
-        record = self._critic_record(parsed["snapshot_id"])
-        if record is None:
-            return True
-        obligations = self.runtime.controller.obligations.current
-        if any(
-            item.status == "OPEN" and item.materiality == "GEOMETRY_CHANGING"
-            for item in obligations
-        ):
-            return True
-        review = record.get("review")
-        recommendation = review.get("recommendation") if isinstance(review, dict) else None
-        has_unverified = any(
-            item.status == "UNVERIFIED_SELECTION" for item in obligations
-        )
-        expected = "select_unverified" if has_unverified else "finalize"
-        return recommendation != expected
-
-    def defer_finish(
-        self,
-        call_id: str,
-        arguments: str,
-        critic: Callable[[str], dict[str, object]],
-    ) -> ToolExecution:
-        """Validate a finish call, run one critic, and cache a deferred result."""
-
-        if not isinstance(call_id, str) or not call_id:
-            raise self._protocol_failure("tool call ID must be a non-empty string")
-        parsed = self._parse_arguments("finish_snapshot", arguments)
-        canonical = json.dumps(parsed, sort_keys=True, separators=(",", ":"))
-        previous = self._executions.get(call_id)
-        if previous is not None:
-            if (
-                previous.name != "finish_snapshot"
-                or previous.canonical_arguments != canonical
-            ):
-                raise self._protocol_failure(
-                    "a repeated tool call ID changed its name or arguments",
-                    details={"call_id": call_id},
-                )
-            self.ledger.append(
-                {
-                    "kind": "tool_replayed",
-                    "call_id": call_id,
-                    "name": "finish_snapshot",
-                }
-            )
-            return previous
-        if self.architecture_profile == "minimal_adaptive":
-            return self._defer_minimal_finish(
-                call_id, parsed, canonical, critic
-            )
-        self.runtime.service.require_finalizable(parsed["snapshot_id"])
-        critic_result = critic(parsed["snapshot_id"])
-        evidence_id = critic_result.get("evidence_id")
-        review = critic_result.get("review")
-        if (
-            not isinstance(evidence_id, str)
-            or not evidence_id.startswith("cr-")
-            or not isinstance(review, dict)
-        ):
-            raise WorkbenchFailure(
-                "invalid_critic_record",
-                "critic callback did not return registered evidence and review",
-            )
-        registered = self.runtime.service.read_evidence(evidence_id)
-        if (
-            registered.get("candidate_snapshot_id") != parsed["snapshot_id"]
-            or registered.get("review") != review
-        ):
-            raise WorkbenchFailure(
-                "invalid_critic_record",
-                "critic callback result does not match its registered evidence",
-            )
-        try:
-            finding_state = validate_finding_state(registered.get("finding_state"))
-        except WorkbenchFailure as error:
-            raise WorkbenchFailure(
-                "invalid_critic_record",
-                "critic callback did not register normalized finding state",
-                details={"evidence_id": evidence_id, "cause": error.to_data()},
-            ) from error
-        open_blocking_findings = finding_state["open_blocking_findings"]
-        open_material_questions = list(
-            self.runtime.controller.questions.open_blocking_questions()
-        )
-        open_decision_obligations = [
-            item.to_data()
-            for item in self.runtime.controller.obligations.current
-            if item.status == "OPEN" and item.materiality == "GEOMETRY_CHANGING"
-        ]
-        recommendation = review.get("recommendation")
-        if recommendation == "select_unverified":
-            state = "UNVERIFIED_SELECTION_REQUIRED"
-            next_action = "confirm_or_revise_unverified_selection"
-        elif (
-            recommendation == "finalize"
-            and not open_blocking_findings
-            and not open_material_questions
-            and not open_decision_obligations
-        ):
-            state = "REVIEW_REQUIRED"
-            next_action = "call_finish_snapshot_again"
-        else:
-            state = "REVISION_REQUIRED"
-            next_action = "revise_or_compare_then_request_review"
-        execution = ToolExecution(
-            call_id,
-            "finish_snapshot",
-            canonical,
-            {
-                "ok": False,
-                "executed": True,
-                "finalized": False,
-                "state": state,
-                "candidate_snapshot_id": parsed["snapshot_id"],
-                "critic_evidence_id": evidence_id,
-                "next_action": next_action,
-                "result": {
-                    "snapshot_id": parsed["snapshot_id"],
-                    "finalization_deferred": True,
-                    "critic_evidence_id": evidence_id,
-                    "critic_review": review,
-                    "critic_finding_state": finding_state,
-                    "open_blocking_findings": open_blocking_findings,
-                    "open_material_questions": open_material_questions,
-                    "open_decision_obligations": open_decision_obligations,
-                    "state": state,
-                    "next_step": next_action,
-                },
-                "error": {
-                    "code": "finalization_deferred",
-                    "message": "The tool executed, but the task is not finalized.",
-                    "details": {"state": state, "next_action": next_action},
-                },
-            },
-        )
-        self._executions[call_id] = execution
-        event = {
-            "kind": "tool_execution",
-            "call_id": call_id,
-            "name": "finish_snapshot",
-            "arguments": parsed,
-            "output": execution.output,
-            "created_render_ids": [],
-            "created_review_ids": [],
-            "created_comparison_ids": [],
-            "created_atlas_ids": [],
-            "created_snapshot_ids": [],
-        }
-        self.ledger.append(event)
-        self.ledger.append_transcript("solver", event)
-        return execution
-
-    def _defer_minimal_finish(
-        self,
-        call_id: str,
-        parsed: dict[str, object],
-        canonical: str,
-        critic: Callable[[str], dict[str, object]],
-    ) -> ToolExecution:
-        snapshot_id = parsed["snapshot_id"]
-        assert isinstance(snapshot_id, str)
-        readiness = self.runtime.service.require_finalizable(snapshot_id)
-        if readiness.get("response_kind") != "no_critic":
-            raise WorkbenchFailure(
-                "invalid_critic_state",
-                "minimal finish deferral expected an unreviewed candidate",
-            )
-        critic_result = critic(snapshot_id)
-        evidence_id = critic_result.get("evidence_id")
-        status = critic_result.get("status")
-        if (
-            not isinstance(evidence_id, str)
-            or not evidence_id.startswith("cr-")
-            or status not in {"ACCEPTED", "REVISION_REQUIRED", "UNAVAILABLE"}
-        ):
-            raise WorkbenchFailure(
-                "invalid_critic_record",
-                "minimal Critic callback returned an invalid harness record",
-            )
-        registered = self.runtime.service.read_evidence(evidence_id)
-        revision_id = self.runtime.service.edit_decisions.current_revision_id()
-        if (
-            registered.get("candidate_snapshot_id") != snapshot_id
-            or registered.get("decision_revision_id") != revision_id
-            or registered.get("status") != status
-        ):
-            raise WorkbenchFailure(
-                "invalid_critic_record",
-                "minimal Critic callback is not bound to the current candidate decision",
-            )
-        repair_remaining = max(0, 2 - (len(self.runtime.controller.snapshots) - 1))
-        if status == "ACCEPTED":
-            return self.execute(
-                call_id,
-                "finish_snapshot",
-                json.dumps(parsed, sort_keys=True, separators=(",", ":")),
-            )
-        if status == "UNAVAILABLE" and self.runtime.service.run_mode == "submission":
-            state = "REVIEW_REQUIRED"
-            next_action = "call_finish_snapshot_again"
-        elif status == "REVISION_REQUIRED":
-            state = "REVISION_REQUIRED"
-            next_action = (
-                "repair_candidate_then_request_fresh_review"
-                if repair_remaining
-                else "stop_confirmed_defect_after_repair"
-            )
-        else:
-            state = "REVIEW_UNAVAILABLE"
-            next_action = "strict_mode_cannot_finalize_review_outage"
-        execution = ToolExecution(
-            call_id,
-            "finish_snapshot",
-            canonical,
-            {
-                "ok": False,
-                "executed": True,
-                "finalized": False,
-                "state": state,
-                "candidate_snapshot_id": snapshot_id,
-                "critic_evidence_id": evidence_id,
-                "next_action": next_action,
-                "result": {
-                    "snapshot_id": snapshot_id,
-                    "decision_revision_id": revision_id,
-                    "finalization_deferred": True,
-                    "critic_evidence_id": evidence_id,
-                    "critic_status": status,
-                    "critic_review": registered.get("model_review"),
-                    "critic_limitation": registered.get("limitation"),
-                    "repair_remaining": repair_remaining,
-                    "state": state,
-                    "next_step": next_action,
-                },
-                "error": {
-                    "code": "finalization_deferred",
-                    "message": "The tool executed, but the task is not finalized.",
-                    "details": {"state": state, "next_action": next_action},
-                },
-            },
-        )
-        self._executions[call_id] = execution
-        event = {
-            "kind": "tool_execution",
-            "call_id": call_id,
-            "name": "finish_snapshot",
-            "arguments": parsed,
-            "output": execution.output,
-            "created_render_ids": [],
-            "created_review_ids": [],
-            "created_comparison_ids": [],
-            "created_atlas_ids": [],
-            "created_snapshot_ids": [],
-        }
-        self.ledger.append(event)
-        self.ledger.append_transcript("solver", event)
-        return execution
-
     def _parse_arguments(self, name: str, arguments: str) -> dict[str, object]:
         if not isinstance(arguments, str):
             raise self._protocol_failure("tool arguments must be JSON text")
@@ -1063,19 +563,11 @@ class OpenAIToolRouter:
             "python_exec": ("source",),
             "python_eval": ("expression",),
             "workbench_status": (),
-            "finish_snapshot": ("snapshot_id",),
+            "record_request_facts": _REQUEST_FACT_FIELDS,
+            "record_provisional_hypothesis": _HYPOTHESIS_FIELDS,
+            "submit_candidate_portfolio": _PORTFOLIO_FIELDS,
+            "submit_candidate_repair": _REPAIR_FIELDS,
         }
-        if self.architecture_profile == "minimal_adaptive":
-            contracts["record_edit_decision"] = _DECISION_FIELDS
-        elif self.architecture_profile == "late_commitment_portfolio_v2":
-            contracts.update(
-                {
-                    "record_request_facts": _REQUEST_FACT_FIELDS,
-                    "record_provisional_hypothesis": _HYPOTHESIS_FIELDS,
-                    "submit_candidate_portfolio": _PORTFOLIO_FIELDS,
-                    "submit_candidate_repair": _REPAIR_FIELDS,
-                }
-            )
         try:
             required = contracts[name]
         except KeyError as error:
@@ -1089,7 +581,7 @@ class OpenAIToolRouter:
             )
         string_arguments = (
             required
-            if name in {"python_exec", "python_eval", "finish_snapshot"}
+            if name in {"python_exec", "python_eval"}
             else ()
         )
         for key in string_arguments:
@@ -1098,8 +590,6 @@ class OpenAIToolRouter:
                     f"tool argument {key!r} must be a string",
                     details={"name": name},
                 )
-        if name == "finish_snapshot" and not value["snapshot_id"]:
-            raise self._protocol_failure("snapshot_id must not be empty")
         return value
 
     def _cell_execution(
@@ -1168,8 +658,6 @@ class OpenAIToolRouter:
     def _status(self) -> dict[str, object]:
         controller = self.runtime.controller
         guard = self.runtime.service.budget_guard
-        intent_revision = controller.intent.current_revision
-        late = self.architecture_profile == "late_commitment_portfolio_v2"
         result = {
             "task_id": controller.store.task.task_id,
             "request_text": controller.store.task.request_text,
@@ -1180,15 +668,6 @@ class OpenAIToolRouter:
                     "parent_snapshot_id": item.parent_snapshot_id,
                     "producer_trial_id": item.producer_trial_id,
                     "validation": item.validation.to_data(),
-                    **(
-                        {}
-                        if late
-                        else {
-                            "intent_revision_id": item.intent_revision_id,
-                            "intent_hypothesis_id": item.intent_hypothesis_id,
-                            "question_revision_id": item.question_revision_id,
-                        }
-                    ),
                 }
                 for item in controller.snapshots
             ],
@@ -1206,11 +685,6 @@ class OpenAIToolRouter:
             ],
             "budget": None if guard is None else guard.status(),
         }
-        if not late:
-            result["intent_capture_status"] = controller.intent.last_capture_status
-            result["intent_revision_id"] = (
-                None if intent_revision is None else intent_revision.revision_id
-            )
         return result
 
     def _bounded(self, value: str | None) -> str | None:

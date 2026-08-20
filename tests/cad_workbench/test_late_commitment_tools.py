@@ -52,7 +52,6 @@ class LateCommitmentToolTests(unittest.TestCase):
             self.controller,
             viewport_size=(64, 64),
             run_mode="strict",
-            architecture_profile="late_commitment_portfolio_v2",
         )
         self.worker = PersistentWorker(self.controller.store.root, self.service).start()
         self.addCleanup(self.worker.shutdown)
@@ -64,7 +63,6 @@ class LateCommitmentToolTests(unittest.TestCase):
         )
         self.config = OpenAIOrchestratorConfig.live_one_case(
             model="gpt-5.6-sol",
-            architecture_profile="late_commitment_portfolio_v2",
         )
         self.ledger = RunLedger.initialize(
             self.controller.store.root,
@@ -245,7 +243,6 @@ class LateCommitmentToolTests(unittest.TestCase):
             [],
             None,
             shared_start_context=self.service.shared_start_context().to_agent_data(),
-            architecture_profile="late_commitment_portfolio_v2",
         )
         observation = json.loads(packet[0]["content"][0]["text"])
 
