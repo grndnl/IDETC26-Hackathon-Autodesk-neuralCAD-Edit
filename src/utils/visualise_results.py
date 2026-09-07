@@ -148,6 +148,17 @@ HUMAN_BASELINE_KEY = "other human"
 HUMAN_BASELINE_LABEL = "human baseline"
 HUMAN_BASELINE_COLOR = "#444444"
 
+MODEL_DISPLAY_NAMES = {
+    "claude-sonnet-4.5_cadquery-script": "Claude-4.5",
+    "gemini-3-pro_cadquery-script": "Gemini 3-Pro",
+    "gpt-5.6-sol-base_cadquery-script": "GPT 5.6",
+    "gpt-5.6-sol-final_cadquery-script": "GPT5.6-ontology",
+}
+
+
+def model_display_name(model):
+    return MODEL_DISPLAY_NAMES.get(model, model)
+
 
 def model_color(model, index=0):
     return BASELINE_COLOR if model in BASELINE_MODELS else NEW_MODEL_COLOR
@@ -238,7 +249,7 @@ def plot_metric_facets(
         metric_titles = METRIC_DISPLAY_NAMES
 
     if axes is None:
-        fig, axes_2d = plt.subplots(1, len(metrics), figsize=(3.2 * len(metrics), 6.5), squeeze=False)
+        fig, axes_2d = plt.subplots(1, len(metrics), figsize=(4.8 * len(metrics), 7.2), squeeze=False)
         axes = axes_2d[0]
     else:
         fig = axes[0].figure
@@ -246,6 +257,7 @@ def plot_metric_facets(
     x = np.arange(len(models))
     colors = [model_color(m, i) for i, m in enumerate(models)]
     baseline_present = False
+    fs = 14
 
     for i, (ax, metric) in enumerate(zip(axes, metrics)):
         model_means = means_by_metric.get(metric, {})
@@ -265,24 +277,31 @@ def plot_metric_facets(
                 baseline_present = True
 
         if show_titles:
-            ax.set_title(metric_titles.get(metric, metric), fontsize=10)
+            ax.set_title(metric_titles.get(metric, metric), fontsize=fs)
         ax.set_xticks(x)
-        ax.set_xticklabels(models, rotation=45, ha="right", fontsize=8)
-        ax.set_ylim(0, 1.08)
-        ax.set_ylabel("Mean score" if i == 0 and row_label is None else "")
+        ax.set_xticklabels(
+            [model_display_name(m) for m in models],
+            rotation=45,
+            ha="right",
+            fontsize=fs,
+        )
+        ax.tick_params(axis="y", labelsize=fs)
+        ax.set_ylim(0, 1.15)
+        ylabel = "Mean score" if i == 0 and row_label is None else ""
+        ax.set_ylabel(ylabel, fontsize=fs)
         for xi, mean in zip(x, means):
-            ax.text(xi, mean, f"{mean:.4f}", ha="center", va="bottom", fontsize=6)
+            ax.text(xi, mean, f"{mean:.2f}", ha="center", va="bottom", fontsize=fs)
 
     if row_label is not None:
-        axes[0].set_ylabel(f"{row_label}\nMean score")
+        axes[0].set_ylabel(f"{row_label}\nMean score", fontsize=fs)
 
     if baseline_present:
         handles, labels = axes[0].get_legend_handles_labels()
         if handles:
-            fig.legend(handles, labels, loc="upper right")
+            fig.legend(handles, labels, loc="upper right", fontsize=fs)
 
     if suptitle:
-        fig.suptitle(suptitle)
+        fig.suptitle(suptitle, fontsize=fs)
 
     plt.tight_layout()
     return fig, axes
