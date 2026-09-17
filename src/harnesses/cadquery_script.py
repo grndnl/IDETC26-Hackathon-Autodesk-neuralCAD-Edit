@@ -9,26 +9,38 @@ import sys
 # Function definitions
 ###
 
+def _shape_from_result(result):
+    if hasattr(result, "val"):
+        return result.val()
+    if isinstance(result, cq.Assembly):
+        return result.toCompound()
+    return result
+
+
 def export_as_step(result, output_dir):
     """Export CadQuery result as STEP file"""
     try:
         output_path = os.path.join(output_dir, "tmp.step")
-        # Handle different result types
-        if hasattr(result, 'val'):
-            # It's a Workplane
-            shape = result.val()
-        elif isinstance(result, cq.Assembly):
-            # It's an Assembly - use assembly export
+        if isinstance(result, cq.Assembly):
             result.save(output_path)
             print(f"Exported assembly to: {output_path}")
             return
-        else:
-            shape = result
-        
-        exporters.export(shape, output_path, exportType="STEP")
+        exporters.export(_shape_from_result(result), output_path, exportType="STEP")
         print(f"Exported shape to: {output_path}")
     except Exception as e:
         print(f"Error exporting STEP file: {e}")
+        import traceback
+        traceback.print_exc()
+
+
+def export_as_stl(result, output_dir):
+    """Export CadQuery result as STL file"""
+    try:
+        output_path = os.path.join(output_dir, "tmp.stl")
+        exporters.export(_shape_from_result(result), output_path, exportType="STL")
+        print(f"Exported STL to: {output_path}")
+    except Exception as e:
+        print(f"Error exporting STL file: {e}")
         import traceback
         traceback.print_exc()
 
@@ -202,6 +214,14 @@ if __name__ == "__main__":
     if not os.path.exists(output_dir):
         os.makedirs(output_dir)
 
+    # Do not delete tmp.step / tmp.stl from a previous successful iteration.
+    # A later failed or timed-out run must leave the last good solid in place
+    # so ingest/eval still have geometry. Preview files can be replaced.
+    for stale_name in ("tmp.png", "tmp.svg"):
+        stale_path = os.path.join(output_dir, stale_name)
+        if os.path.exists(stale_path):
+            os.remove(stale_path)
+
     # Load function from file or use default
     result = None
     if "function_file" in args:
@@ -222,6 +242,9 @@ if __name__ == "__main__":
     # Export results if a result was returned
     if result is not None:
         export_as_step(result, output_dir)
+        export_as_stl(result, output_dir)
         export_as_image(result, output_dir)
+    else:
+        print("No CadQuery result returned; skipped STEP/STL/image export.")
     
     print("Script completed.")

@@ -27,12 +27,18 @@ def parse_rating(rating: dict) -> dict:
             return_dict["chamfer_similarity_norm"] = rating["chamfer similarity norm gt"]
         if "diff f1 gt" in rating:
             return_dict["diff_f1"] = rating["diff f1 gt"]
+        if "volume f1 human" in rating:
+            return_dict["volume_f1_human"] = rating["volume f1 human"]
+        if "chamfer similarity norm human" in rating:
+            return_dict["chamfer_similarity_norm_human"] = rating["chamfer similarity norm human"]
+        if "diff f1 human" in rating:
+            return_dict["diff_f1_human"] = rating["diff f1 human"]
         return return_dict
 
     return None
 
 
-def display_rating_results(config: dict, dbm: DatabaseManager, difficulty: str = "all", request_fields={"eval_vis_multi": True, "eval_geometric": True}, request_type="edit"):
+def display_rating_results(config: dict, dbm: DatabaseManager, difficulty: str = "all", request_fields={"eval_vis_multi": True, "eval_geometric": True}, request_type="edit", verbose=True):
 
     request_fields["request_type"] = request_type
 
@@ -85,7 +91,8 @@ def display_rating_results(config: dict, dbm: DatabaseManager, difficulty: str =
         if not valid_user:
             continue
 
-        print(rating)
+        if verbose:
+            print(rating)
 
         metrics = parse_rating(rating)
 
@@ -103,7 +110,8 @@ def display_rating_results(config: dict, dbm: DatabaseManager, difficulty: str =
     for user_scores in scores.values():
         all_metrics.update(user_scores.keys())
 
-    print(all_metrics)
+    if verbose:
+        print(all_metrics)
 
     for request_id in request_ids:
         for user_id in config["benchmark_eval_users"][request_type]:
@@ -120,9 +128,12 @@ def display_rating_results(config: dict, dbm: DatabaseManager, difficulty: str =
 
 
 METRIC_DISPLAY_NAMES = {
-    "chamfer_similarity_norm": "Chamfer similarity (norm)",
-    "diff_f1": "Diff F1",
-    "volume_f1": "Volume F1",
+    "chamfer_similarity_norm": "Chamfer similarity (norm) vs GT",
+    "diff_f1": "Diff F1 vs GT",
+    "volume_f1": "Volume F1 vs GT",
+    "chamfer_similarity_norm_human": "Chamfer similarity (norm) vs human",
+    "diff_f1_human": "Diff F1 vs human",
+    "volume_f1_human": "Volume F1 vs human",
 }
 
 BASELINE_MODELS = {
@@ -137,6 +148,17 @@ HUMAN_BASELINE_KEY = "other human"
 HUMAN_BASELINE_LABEL = "human baseline"
 HUMAN_BASELINE_COLOR = "#444444"
 
+MODEL_DISPLAY_NAMES = {
+    "claude-sonnet-4.5_cadquery-script": "Claude-4.5",
+    "gemini-3-pro_cadquery-script": "Gemini 3-Pro",
+    "gpt-5.6-sol-base_cadquery-script": "GPT 5.6",
+    "gpt-5.6-sol-final_cadquery-script": "GPT5.6-ontology",
+}
+
+
+def model_display_name(model):
+    return MODEL_DISPLAY_NAMES.get(model, model)
+
 
 def model_color(model, index=0):
     return BASELINE_COLOR if model in BASELINE_MODELS else NEW_MODEL_COLOR
@@ -148,6 +170,19 @@ def _bar_models(config, request_type):
         m for m in config["benchmark_eval_users"][request_type]
         if m not in ("gt human", HUMAN_BASELINE_KEY)
     ]
+
+
+def _plot_models(config, request_type, users=None):
+    """Subset of bar models for saved plots, in the requested order."""
+    models = _bar_models(config, request_type)
+    keep = users or (
+        config.get("plot_users", {}).get(request_type)
+        or config.get("cost_plot_users", {}).get(request_type)
+    )
+    if not keep:
+        return models
+    keep_set = set(models)
+    return [m for m in keep if m in keep_set]
 
 
 def _score_or_zero(v):
@@ -214,7 +249,7 @@ def plot_metric_facets(
         metric_titles = METRIC_DISPLAY_NAMES
 
     if axes is None:
-        fig, axes_2d = plt.subplots(1, len(metrics), figsize=(3.2 * len(metrics), 6.5), squeeze=False)
+        fig, axes_2d = plt.subplots(1, len(metrics), figsize=(4.8 * len(metrics), 7.2), squeeze=False)
         axes = axes_2d[0]
     else:
         fig = axes[0].figure
@@ -222,6 +257,7 @@ def plot_metric_facets(
     x = np.arange(len(models))
     colors = [model_color(m, i) for i, m in enumerate(models)]
     baseline_present = False
+    fs = 14
 
     for i, (ax, metric) in enumerate(zip(axes, metrics)):
         model_means = means_by_metric.get(metric, {})
@@ -241,24 +277,31 @@ def plot_metric_facets(
                 baseline_present = True
 
         if show_titles:
-            ax.set_title(metric_titles.get(metric, metric), fontsize=10)
+            ax.set_title(metric_titles.get(metric, metric), fontsize=fs)
         ax.set_xticks(x)
-        ax.set_xticklabels(models, rotation=45, ha="right", fontsize=8)
-        ax.set_ylim(0, 1)
-        ax.set_ylabel("Mean score" if i == 0 and row_label is None else "")
+        ax.set_xticklabels(
+            [model_display_name(m) for m in models],
+            rotation=45,
+            ha="right",
+            fontsize=fs,
+        )
+        ax.tick_params(axis="y", labelsize=fs)
+        ax.set_ylim(0, 1.15)
+        ylabel = "Mean score" if i == 0 and row_label is None else ""
+        ax.set_ylabel(ylabel, fontsize=fs)
         for xi, mean in zip(x, means):
-            ax.text(xi, mean, f"{mean:.2f}", ha="center", va="bottom", fontsize=8)
+            ax.text(xi, mean, f"{mean:.2f}", ha="center", va="bottom", fontsize=fs)
 
     if row_label is not None:
-        axes[0].set_ylabel(f"{row_label}\nMean score")
+        axes[0].set_ylabel(f"{row_label}\nMean score", fontsize=fs)
 
     if baseline_present:
         handles, labels = axes[0].get_legend_handles_labels()
         if handles:
-            fig.legend(handles, labels, loc="upper right")
+            fig.legend(handles, labels, loc="upper right", fontsize=fs)
 
     if suptitle:
-        fig.suptitle(suptitle)
+        fig.suptitle(suptitle, fontsize=fs)
 
     plt.tight_layout()
     return fig, axes
@@ -272,10 +315,18 @@ def faceted_bar_plot(config: dict, results: dict, request_type: str = "edit", me
     metric_model_scores = _aggregate_scores_by_metric(results)
 
     if metrics is None:
-        metrics = [m for m in ["chamfer_similarity_norm", "volume_f1", "diff_f1"] if m in metric_model_scores]
+        preferred = [
+            "chamfer_similarity_norm",
+            "volume_f1",
+            "diff_f1",
+            "chamfer_similarity_norm_human",
+            "volume_f1_human",
+            "diff_f1_human",
+        ]
+        metrics = [m for m in preferred if m in metric_model_scores]
         metrics += [m for m in metric_model_scores if m not in metrics]
 
-    models = _bar_models(config, request_type)
+    models = _plot_models(config, request_type)
     means_by_metric = {}
     baseline_means = {}
     for metric in metrics:
@@ -304,14 +355,16 @@ def faceted_bar_plot(config: dict, results: dict, request_type: str = "edit", me
     return fig, axes
 
 
-def cost_barplot(config: dict, dbm: DatabaseManager, request_type: str = "edit", save=True):
+def cost_barplot(config: dict, dbm: DatabaseManager, request_type: str = "edit", save=True, users=None):
     """
     Bar plot of the mean per-edit cost estimate for each model, with error bars
     (standard deviation across that model's edits). Cost is read from each
     edit's ``token_counts.cost_estimate``.
 
     Only models present in ``benchmark_eval_users`` that have cost data (i.e.
-    non-human harness runs) are shown.
+    non-human harness runs) are shown. If ``cost_plot_users`` is set in the
+    config (or ``users`` is passed), the plot is limited to that subset, in
+    that order.
 
     Note: this iterates every edit in the database with no request_type,
     difficulty, or latest-edit-per-user filter. Stale or duplicate edits can
@@ -319,8 +372,7 @@ def cost_barplot(config: dict, dbm: DatabaseManager, request_type: str = "edit",
     ``clean_db_single_edit_per_user_per_request()`` in ``run_all_benchmarks.py``
     before plotting to keep cost stats honest.
     """
-    models = _bar_models(config, request_type)
-
+    models = _plot_models(config, request_type, users=users)
     model_costs = {}
     for edit in dbm.edits.find({}):
         user = edit.get("user")
@@ -345,7 +397,7 @@ def cost_barplot(config: dict, dbm: DatabaseManager, request_type: str = "edit",
         ax.set_xticks(x)
         ax.set_xticklabels(ordered_models, rotation=45, ha="right", fontsize=8)
         for xi, mean in zip(x, means):
-            ax.text(xi, mean, f"{mean:.2f}", ha="center", va="bottom", fontsize=8)
+            ax.text(xi, mean, f"{mean:.4f}", ha="center", va="bottom", fontsize=6)
     else:
         ax.text(0.5, 0.5, "No cost data available", ha="center", va="center", transform=ax.transAxes)
 

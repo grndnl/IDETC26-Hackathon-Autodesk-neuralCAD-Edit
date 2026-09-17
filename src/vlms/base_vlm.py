@@ -7,6 +7,82 @@ import json
 import shutil
 import sys
 
+from src.utils.cadquery_rendering import ITERATION_VIEWS
+
+IMAGE_EXTS = (".png", ".jpg", ".jpeg")
+CAD_ARTIFACTS = (
+    ("tmp.step", "{i}_output.step"),
+    ("tmp.stl", "{i}_output.stl"),
+    ("tmp.png", "{i}_output.png"),
+    ("tmp.svg", "{i}_output.svg"),
+)
+CADQUERY_TASK_INFO_KEYS = (
+    "request_text",
+    "brep_start_path_step",
+    "brep_start_path_stp",
+)
+
+
+def estimate_token_cost(config: dict, token_counts: dict) -> float:
+    """USD estimate. Cached input uses 1m_token_cost_input_cached, else half of input rate."""
+    input_tokens = float(token_counts.get("input_tokens", 0) or 0)
+    cached_tokens = float(token_counts.get("cached_tokens", 0) or 0)
+    uncached = max(input_tokens - cached_tokens, 0.0)
+    output_tokens = float(token_counts.get("output_tokens", 0) or 0) + float(
+        token_counts.get("thinking_tokens", 0) or 0
+    )
+    input_rate = float(config.get("1m_token_cost_input", 0) or 0)
+    output_rate = float(config.get("1m_token_cost_output", 0) or 0)
+    cached_rate = config.get("1m_token_cost_input_cached")
+    cached_rate = float(cached_rate) if cached_rate is not None else 0.5 * input_rate
+    return (
+        uncached * input_rate / 1e6
+        + cached_tokens * cached_rate / 1e6
+        + output_tokens * output_rate / 1e6
+    )
+
+
+def format_token_report(token_counts: dict | None) -> str:
+    counts = token_counts or {}
+    return (
+        f"Tokens: input={counts.get('input_tokens', 0)} "
+        f"(cached={counts.get('cached_tokens', 0)}) "
+        f"output={counts.get('output_tokens', 0)} "
+        f"thinking={counts.get('thinking_tokens', 0)} "
+        f"total={counts.get('total_tokens', counts.get('input_tokens', 0) + counts.get('output_tokens', 0))}  "
+        f"cost_estimate=${float(counts.get('cost_estimate', 0) or 0):.6f}"
+    )
+
+
+def _is_image_path(part):
+    return isinstance(part, str) and part.lower().endswith(IMAGE_EXTS) and os.path.exists(part)
+
+
+def _json_safe(obj):
+    if isinstance(obj, dict):
+        return {str(k): _json_safe(v) for k, v in obj.items()}
+    if isinstance(obj, (list, tuple)):
+        return [_json_safe(v) for v in obj]
+    if isinstance(obj, (str, int, float, bool)) or obj is None:
+        return obj
+    return str(obj)
+
+
+def _sanitize_api_messages(obj):
+    if isinstance(obj, dict):
+        out = {}
+        for key, value in obj.items():
+            if key in ("image_url", "url") and isinstance(value, str) and value.startswith("data:"):
+                out[key] = f"[omitted data URL, {len(value)} chars]"
+            else:
+                out[key] = _sanitize_api_messages(value)
+        return out
+    if isinstance(obj, (list, tuple)):
+        return [_sanitize_api_messages(v) for v in obj]
+    if isinstance(obj, (str, int, float, bool)) or obj is None:
+        return obj
+    return str(obj)
+
 class GenerateResponseResult:
     def __init__(self, response_json=None, response_text=None, token_counts=None, thinking_text=None):
         self.response_json = response_json
@@ -360,24 +436,263 @@ class BaseVLM(ABC):
                 messages.append(v)
 
         return messages
-    
-    def visual_update_loop(self, instruction_text, task_info_dict, harness_script_file, output_dir, max_iters=10, run_function=None, conversation_instruction="", output_script_key=None, input_file=None):
+
+    def _cadquery_task_info_parts(self, task_info_dict):
+        """Compact CadQuery task info: NL request and start STEP only."""
+        row = task_info_dict or {}
+        parts = []
+        for key in CADQUERY_TASK_INFO_KEYS:
+            value = row.get(key)
+            if value in (None, ""):
+                continue
+            parts.append(f"{key}:")
+            parts.append(str(value))
+        return parts
+
+    def _write_iteration_prompt_log(self, iteration_dir, iter_count, max_iters, prompt_parts, api_messages):
+        prompt_records = []
+        prompt_text_chunks = []
+        image_index = 0
+        for part in prompt_parts:
+            if _is_image_path(part):
+                dest_name = f"{iter_count}_prompt_image_{image_index}{osp.splitext(part)[1].lower()}"
+                shutil.copy(part, os.path.join(iteration_dir, dest_name))
+                prompt_records.append({"type": "image", "path": os.path.abspath(part), "copied_as": dest_name})
+                prompt_text_chunks.append(f"[IMAGE {image_index}: {os.path.abspath(part)}]")
+                image_index += 1
+            else:
+                text = part if isinstance(part, str) else str(part)
+                prompt_records.append({"type": "text", "text": text})
+                prompt_text_chunks.append(text)
+
+        prompt_json_path = os.path.join(iteration_dir, f"{iter_count}_prompt.json")
+        with open(prompt_json_path, "w", encoding="utf-8") as f:
+            json.dump(
+                {
+                    "iteration": iter_count,
+                    "max_iters": max_iters,
+                    "part_count": len(prompt_records),
+                    "parts": prompt_records,
+                },
+                f,
+                indent=2,
+                ensure_ascii=False,
+            )
+
+        prompt_txt_path = os.path.join(iteration_dir, f"{iter_count}_prompt.txt")
+        with open(prompt_txt_path, "w", encoding="utf-8") as f:
+            f.write("\n\n".join(prompt_text_chunks))
+
+        api_path = os.path.join(iteration_dir, f"{iter_count}_api_messages.json")
+        with open(api_path, "w", encoding="utf-8") as f:
+            json.dump(_sanitize_api_messages(api_messages), f, indent=2, ensure_ascii=False)
+
+        print(f"Logged prompt to {prompt_txt_path}")
+        return prompt_json_path
+
+    def _write_iteration_vlm_log(self, iteration_dir, iter_count, whole_response, parsed_response):
+        response_json_path = os.path.join(iteration_dir, f"{iter_count}_vlm_response.json")
+        payload = {
+            "iteration": iter_count,
+            "response_text": whole_response.response_text,
+            "thinking_text": whole_response.thinking_text,
+            "response_json": _json_safe(whole_response.response_json),
+            "parsed_response": _json_safe(parsed_response),
+            "token_counts": whole_response.token_counts or {},
+        }
+        with open(response_json_path, "w", encoding="utf-8") as f:
+            json.dump(payload, f, indent=2, ensure_ascii=False)
+
+        response_txt_path = os.path.join(iteration_dir, f"{iter_count}_vlm_response.txt")
+        with open(response_txt_path, "w", encoding="utf-8") as f:
+            f.write("=== thinking_text ===\n")
+            f.write(whole_response.thinking_text or "")
+            f.write("\n\n=== response_text ===\n")
+            if isinstance(whole_response.response_text, str):
+                f.write(whole_response.response_text)
+            else:
+                f.write(json.dumps(_json_safe(whole_response.response_text), indent=2, ensure_ascii=False))
+        print(f"Logged VLM response to {response_txt_path}")
+
+    def _copy_iteration_cad_artifacts(self, output_dir, iteration_dir, iter_count):
+        copied = []
+        missing = []
+        for src_name, dest_template in CAD_ARTIFACTS:
+            src = os.path.join(output_dir, src_name)
+            dest = os.path.join(iteration_dir, dest_template.format(i=iter_count))
+            if os.path.exists(src):
+                shutil.copy(src, dest)
+                copied.append(src_name)
+            else:
+                missing.append(src_name)
+        print(f"CadQuery artifacts this iteration: exported={copied or ['none']} missing={missing}")
+        return copied
+
+    def _restore_last_good_cad_artifacts(self, output_dir, iteration_dir):
+        """If the final tmp.step/stl is missing, copy the last successful iteration export."""
+        if not os.path.isdir(iteration_dir):
+            return
+        tmp_step = os.path.join(output_dir, "tmp.step")
+        tmp_stl = os.path.join(output_dir, "tmp.stl")
+        if os.path.isfile(tmp_step) and os.path.isfile(tmp_stl):
+            return
+        best_i = -1
+        for name in os.listdir(iteration_dir):
+            if not name.endswith("_output.step") and not name.endswith("_output.stl"):
+                continue
+            prefix = name.split("_", 1)[0]
+            if prefix.isdigit():
+                best_i = max(best_i, int(prefix))
+        if best_i < 0:
+            return
+        restored = []
+        for src_name, dest_template in CAD_ARTIFACTS:
+            dest = os.path.join(output_dir, src_name)
+            src = os.path.join(iteration_dir, dest_template.format(i=best_i))
+            if os.path.isfile(src) and not os.path.isfile(dest):
+                shutil.copy(src, dest)
+                restored.append(src_name)
+        if restored:
+            print(f"Restored last good CadQuery export from iteration {best_i}: {restored}")
+
+    def _iteration_view_names(self):
+        views = self.config.get("iteration_views")
+        if views:
+            return list(views)
+        return list(ITERATION_VIEWS)
+
+    def _render_iteration_views(self, output_dir):
+        """Render 8 camera views of tmp.step into tmp_{view}.png. Returns [(name, path), ...]."""
+        from src.utils.cadquery_rendering import (
+            canonical_view_name,
+            projection_for_view,
+            render_to_png,
+            view_name_aliases,
+        )
+
+        views = self._iteration_view_names()
+        for name in views:
+            for alias in view_name_aliases(name):
+                stale = os.path.join(output_dir, f"tmp_{alias}.png")
+                if os.path.exists(stale):
+                    os.remove(stale)
+
+        step_path = os.path.join(output_dir, "tmp.step")
+        if not os.path.isfile(step_path):
+            return []
+
+        try:
+            import cadquery as cq
+
+            shape = cq.importers.importStep(step_path)
+            if hasattr(shape, "val"):
+                shape = shape.val()
+        except Exception as e:
+            print(f"Failed to load tmp.step for multi-view render: {e}")
+            return []
+
+        exported = []
+        for name in views:
+            canon = canonical_view_name(name)
+            proj = projection_for_view(canon)
+            if proj is None:
+                print(f"Warning: Unknown iteration view '{name}', skipping.")
+                continue
+            png_path = os.path.join(output_dir, f"tmp_{canon}.png")
+            try:
+                render_to_png(shape, png_path, proj=proj)
+            except Exception as e:
+                print(f"Failed to render view '{canon}': {e}")
+                continue
+            if os.path.isfile(png_path):
+                exported.append((canon, png_path))
+        print(f"Rendered iteration views: {[name for name, _ in exported] or ['none']}")
+        return exported
+
+    def _copy_iteration_views(self, view_paths, iteration_dir, iter_count):
+        copied = []
+        for name, src in view_paths:
+            dest = os.path.join(iteration_dir, f"{iter_count}_{name}.png")
+            shutil.copy(src, dest)
+            copied.append(os.path.basename(src))
+        return copied
+
+    def _cadquery_prefix_parts(
+        self,
+        loop_instruction,
+        instruction_text,
+        task_info_dict,
+        planning=None,
+        harness_script=None,
+        include_operation=True,
+        include_aim=True,
+    ):
+        parts = []
+        if planning:
+            from .task_analysis import labeled_view_parts, planning_message_parts, planning_start_view_tuples
+
+            start_views = planning_start_view_tuples(planning)
+            if start_views:
+                parts.extend(labeled_view_parts(start_views))
+            parts.extend(
+                planning_message_parts(
+                    planning,
+                    include_operation=include_operation,
+                    include_aim=include_aim,
+                    include_preface=False,
+                )
+            )
+        parts.append(loop_instruction)
+        if harness_script is not None:
+            parts.append(harness_script)
+        parts.append("Instruction:")
+        parts.append(instruction_text)
+        task_info_parts = self._cadquery_task_info_parts(task_info_dict)
+        if task_info_parts:
+            parts.append("Task information:")
+            parts.extend(task_info_parts)
+        return parts
+
+    def _last_iteration_feedback_parts(self, program_output, view_paths, script):
+        parts = ["Multi-view images from last iteration:"]
+        if view_paths:
+            for name, path in view_paths:
+                parts.append(f"View: {name}")
+                parts.append(path)
+        else:
+            parts.append("None")
+        parts.extend(
+            [
+                "CadQuery function from last iteration:",
+                script or "None",
+                "Program output from last iteration:",
+                program_output or "None",
+            ]
+        )
+        return parts
+
+    def _required_actions_block(self, planning=None) -> str:
+        """Compact acceptance checklist from operation.json for later iterations."""
+        from .task_analysis import format_required_actions_block
+
+        operation_json = (planning or {}).get("operation") or {}
+        return format_required_actions_block(operation_json)
+
+    def _fill_followup_instruction(self, template: str, planning=None) -> str:
+        placeholder = "[The required actions are:...]"
+        if placeholder not in template:
+            return template
+        return template.replace(placeholder, self._required_actions_block(planning))
+
+    def visual_update_loop(self, instruction_text, task_info_dict, harness_script_file, output_dir, max_iters=10, run_function=None, conversation_instruction="", followup_instruction="", output_script_key=None, input_file=None, planning=None):
         if run_function is None:
             raise ValueError("run_function must be provided to visual_update_loop")
-        
-        messages = []
-
-        messages.append(conversation_instruction)
 
         harness_script = self.read_text_file(harness_script_file)
-
-        messages.append(harness_script)
-
-        messages.append("Instruction:")
-        messages.append(instruction_text)
-        messages.append("Task information:")
-        messages.extend(self.load_task_info_dict(task_info_dict))
-        messages.append("Last output rendering: None (this is the first iteration)")
+        last_feedback = []
+        later_instruction = (followup_instruction or conversation_instruction).replace(
+            "[The required actions are:...]", ""
+        ).replace("\n\n\n", "\n\n")
 
         iters_remaining = max_iters
 
@@ -385,15 +700,60 @@ class BaseVLM(ABC):
         }
 
         iter_count = 0
+        script = ""
         while iters_remaining > 0:
+            print(f"\n========== Iteration {iter_count + 1}/{max_iters} ==========")
+            if iter_count == 0:
+                messages = self._cadquery_prefix_parts(
+                    conversation_instruction,
+                    instruction_text,
+                    task_info_dict,
+                    planning=planning,
+                    harness_script=harness_script,
+                    include_operation=True,
+                    include_aim=True,
+                )
+                messages.append("Last output rendering: None (this is the first iteration)")
+            else:
+                messages = []
+                messages.extend(last_feedback)
+                if planning:
+                    from .task_analysis import planning_message_parts, aim_json_parts
+
+                    messages.extend(
+                        planning_message_parts(
+                            planning,
+                            include_operation=False,
+                            include_aim=False,
+                            include_preface=False,
+                        )
+                    )
+                    if planning.get("aim"):
+                        messages.extend(aim_json_parts(planning, for_check=True))
+                messages.append(later_instruction)
+                messages.append("Instruction:")
+                messages.append(instruction_text)
+                task_info_parts = self._cadquery_task_info_parts(task_info_dict)
+                if task_info_parts:
+                    messages.append("Task information:")
+                    messages.extend(task_info_parts)
             messages.append(f"Iterations remaining: {iters_remaining}")
-            whole_response = self.generate_response(self.create_messages(messages, sys=self.config["system_prompt"]), return_token_counts=True)
+            iteration_dir = os.path.join(output_dir, "iteration_output")
+            os.makedirs(iteration_dir, exist_ok=True)
+
+            api_messages = self.create_messages(messages, sys=self.config["system_prompt"])
+            self._write_iteration_prompt_log(
+                iteration_dir, iter_count, max_iters, messages, api_messages
+            )
+
+            whole_response = self.generate_response(api_messages, return_token_counts=True)
 
             response = whole_response.response_json
-            token_counts = whole_response.token_counts            
-
+            token_counts = whole_response.token_counts or {}
 
             for k in token_counts.keys():
+                if k == "cost_estimate":
+                    continue
                 token_count_accumulator[k] = token_count_accumulator.get(k, 0) + token_counts[k]
 
             if isinstance(response, str):
@@ -406,56 +766,73 @@ class BaseVLM(ABC):
                     print(f"Error parsing response as json: {e}")
                     response = {}
 
-            script = response.get("my_cad_function", "")
+            if not isinstance(response, dict):
+                print(f"VLM response was not a JSON object: {type(response)}")
+                response = {}
+
+            self._write_iteration_vlm_log(iteration_dir, iter_count, whole_response, response)
+
+            script = response.get("my_cad_function", "") or ""
             complete = response.get("complete", False)
 
+            function_path = os.path.join(iteration_dir, f"{iter_count}_function.py")
+            with open(function_path, "w", encoding="utf-8") as f:
+                f.write(script)
+
             if complete:
-                print("Task completed.")
+                print("Task completed (model set complete=true); CadQuery will not run this iteration.")
+                with open(os.path.join(iteration_dir, f"{iter_count}_response.txt"), "w", encoding="utf-8") as f:
+                    f.write("Thinking text:\n")
+                    f.write(whole_response.thinking_text or "")
+                    f.write("\n\nGenerated script:\n")
+                    f.write(script)
+                    f.write("\n\nProgram output:\nCadQuery skipped because complete=true.\n")
                 break
 
-            # run the script in FreeCAD
+            print("Running CadQuery...")
             program_output = run_function(script, harness_script_file, output_dir, input_file=input_file)
+            print(program_output)
 
-            # Logging iteration outputs
-            iteration_dir = os.path.join(output_dir, "iteration_output")
-            os.makedirs(iteration_dir, exist_ok=True)
+            view_paths = self._render_iteration_views(output_dir)
+            copied = self._copy_iteration_cad_artifacts(output_dir, iteration_dir, iter_count)
+            copied.extend(self._copy_iteration_views(view_paths, iteration_dir, iter_count))
+            cadquery_ok = bool(copied)
+
             iteration_text_file = os.path.join(iteration_dir, f"{iter_count}_response.txt")
-
-            with open(iteration_text_file, 'w', encoding='utf-8') as f:
+            with open(iteration_text_file, "w", encoding="utf-8") as f:
                 f.write("Thinking text:\n")
-                f.write(whole_response.thinking_text)
+                f.write(whole_response.thinking_text or "")
                 f.write("\n\n")
-                # write the script with correct indentation
                 f.write("Generated script:\n")
                 f.write(script)
-                # write the program output
                 f.write("\n\nProgram output:\n")
                 f.write(program_output)
-                # copy the output image with the correct index in the filename
-                image_fn = osp.join(output_dir, "tmp.png")
-                if os.path.exists(image_fn):
-                    shutil.copy(image_fn, osp.join(iteration_dir, f"{iter_count}_output.png"))
+                f.write("\n\nExported this iteration:\n")
+                f.write(", ".join(copied) if copied else "none (CadQuery failed or returned no shape)")
 
+            with open(os.path.join(iteration_dir, f"{iter_count}_cadquery.txt"), "w", encoding="utf-8") as f:
+                f.write(program_output)
 
-            messages.append("Program output from last iteration:")
-            messages.append(program_output)
-            messages.append("Visual output from last iteration:")
-            
-            image_fn = osp.join(output_dir, "tmp.png")
-            if os.path.exists(image_fn):
-                messages.append(image_fn)
-            else:
-                messages.append("None")
-            messages.append("The function that you produced from the last iteration:")
-            messages.append(script)
+            last_feedback = self._last_iteration_feedback_parts(
+                program_output, view_paths, script
+            )
 
-            # print(messages)
+            print(f"Iteration {iter_count + 1} CadQuery export {'succeeded' if cadquery_ok else 'failed'}.")
             iters_remaining -= 1
             iter_count += 1
 
-        input_tokens = float(token_count_accumulator["input_tokens"])
-        output_tokens = float(token_count_accumulator["output_tokens"]) + float(token_count_accumulator.get("thinking_tokens", 0))
-        token_count_accumulator["cost_estimate"] = self.config["1m_token_cost_input"] * input_tokens / 1e6 + self.config["1m_token_cost_output"] * output_tokens / 1e6
+        self._restore_last_good_cad_artifacts(output_dir, iteration_dir)
+
+        input_tokens = float(token_count_accumulator.get("input_tokens", 0) or 0)
+        output_tokens = float(token_count_accumulator.get("output_tokens", 0) or 0)
+        token_count_accumulator.setdefault("cached_tokens", 0)
+        token_count_accumulator.setdefault("thinking_tokens", 0)
+        token_count_accumulator.setdefault(
+            "total_tokens",
+            int(input_tokens + output_tokens + float(token_count_accumulator.get("thinking_tokens", 0) or 0)),
+        )
+        token_count_accumulator["cost_estimate"] = estimate_token_cost(self.config, token_count_accumulator)
+        print("CadQuery loop " + format_token_report(token_count_accumulator))
 
         return_dict = {
             "token_counts": token_count_accumulator,
@@ -487,8 +864,17 @@ class BaseVLM(ABC):
             cmd.extend(["--input_file", input_file])
 
         print(f"Running CadQuery script with command: {' '.join(cmd)}")
-        # run command and capture output
-        result = subprocess.run(cmd, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True, timeout=60)
+        try:
+            result = subprocess.run(
+                cmd, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True, timeout=180
+            )
+        except subprocess.TimeoutExpired as e:
+            stdout = e.stdout if isinstance(e.stdout, str) else (e.stdout or b"").decode("utf-8", "replace")
+            stderr = e.stderr if isinstance(e.stderr, str) else (e.stderr or b"").decode("utf-8", "replace")
+            return (
+                f"stdout: {stdout}\nstderr: {stderr}\n"
+                "CadQuery timed out; keeping the last successfully exported STEP/STL if any.\n"
+            )
 
         # remove all stdout lines before the one that starts with "Loading function from"
         for line in result.stdout.splitlines():
@@ -500,20 +886,70 @@ class BaseVLM(ABC):
         return f"stdout: {result.stdout}\nstderr: {result.stderr}"
     
     def cadquery_script(self, instruction_text, task_info_dict, harness_script_file, output_dir, max_iters=10):
+        run_planning = bool(self.config.get("run_planning", True))
         conversation_instruction = """
-        Given the following instruction and task information, generate a CadQuery Python function that accomplishes the task.
-        The script that runs the your function is provided for reference, as well as an example function, but you should only create your version of the function my_cad_function. Do not include any of the rest of the script.
-        Once you have generated the function, it will be executed in CadQuery. You will then be provided with a rendering of the CAD model created by your function, and any prints, debug or error messages.
-        You will then have the opportunity to refine your function based on this feedback, and it will be re-executed.
-        Continue this process until the task is complete, or you reach the maximum number of iterations.
+        Given the instructions and task information in operation.json, generate a CadQuery Python function that execute the modeling operations planned out. This operation aims to edit a engineering CAD model based on natural language request from an engineer. References to the original are provide through multiview images and model.json. More detailed, specific geometric information, such as coordinates and dimensions, can be retrieved from the B-rep model through CadQuery code.
 
-        If the task involves editing an existing model, the path to that model's .step file is passed to your function as args["input_file"], and is also listed as brep_start_path_step in the task information. Load it from args["input_file"] rather than hard-coding a path. For these cases, you might need to print out debug information once the model is loaded in your first iteration.
+        An example working CadQuery function is provided for reference, but you should only create your version of the function my_cad_function. Do not include any of the rest of the script.
+
+        Once you have generated the function, it will be executed in CadQuery. You will then be provided with a rendering of the CAD model created by your function, and any prints, debug or error messages. You will have the opportunity to refine your function based on this feedback, and it will be re-executed. Continue this process until the task is complete, or you reach the maximum number of iterations.
+
+        If the task involves editing an existing model, the path to that model's .step file is passed to your function as args["input_file"], and is also listed as brep_start_path_step in the task information. Load it from args["input_file"] rather than hard-coding a path.
 
         Return a json object with two fields. Do not include any other text outside of the json object in your response:
         'complete': true if the task has been completed. IMPORTANT: This should only be judged by looking at the output from the last iteration, not whether a function has been returned this iteration. If there is no valid output that corresponds to the instruction, the task is not complete. The first iteration can never be complete. If this is true, then the current function will NOT be executed, and the function from the last iteration will be used.
         'my_cad_function': CadQuery python function as a string. Use the same definition and arguments as the example.
-        Script:
+        Script example:
 
+        """
+
+        followup_instruction = """
+The multiview images generated from the code sent in your last response are attached, followed by the CadQuery function and program output from the last iteration. First, judge whether the current model satisfies the desired final state described in aim.json. Four perspectives should be considered: (1) Geometric consistency: Verify the model matches the predicted geometric outcome and comply with the constraints if any. (2) Functional alignment: Verify that the model can perform intended functions as described in aim.json. (3) Behavioral correctness: Assess whether the model can behave as expected based on the intended behavior described in aim.json. (4) Preservation of geometry: Ensure the model preserves the geometries that are identified as area to preserve in aim.json. Considering the flexible nature of design, do not be too strict on those validations, make sensible judgements.
+
+If all four perspectives are satisfied, report the operation is finished in your response.
+
+If not, analyse errors and update the code accordingly. You would have access to the last iteration's results and the original CAD geometries stored in model.json. Use them to help you identify the errors and update the code accordingly.
+
+Once you have generated the new function, it will be executed in CadQuery on the original CAD model. You will then be provided with the latest rendering of the CAD model created by your function, and any prints, debug or error messages. You will then have the opportunity to refine your function based on this feedback, and it will be re-executed.
+
+Continue this process until the task is complete, or you reach the maximum number of iterations. If the task involves editing an existing model, the path to that model's .step file is passed to your function as args["input_file"], and is also listed as brep_start_path_step in the task information. Load it from args["input_file"] rather than hard-coding a path.
+
+        Return a json object with two fields. Do not include any other text outside of the json object in your response:
+        'complete': true if the task has been completed. IMPORTANT: This should only be judged by looking at the output from the last iteration, not whether a function has been returned this iteration. If there is no valid output that corresponds to the instruction, the task is not complete. The first iteration can never be complete. If this is true, then the current function will NOT be executed, and the function from the last iteration will be used.
+        'my_cad_function': CadQuery python function as a string. Use the same definition and arguments as the example..
+        """
+
+        if not run_planning:
+            conversation_instruction = """
+        Given the instructions and task information, generate a CadQuery Python function that performs the requested edit. First use CadQuery to extract information you need regarding the model, such as surfaces you want to use as reference faces. Then write CadQuery code with correct dimensions and coordinates to perform the edit.
+
+        The script that runs the function is provided for reference, as well as an example function, but you should only create your version of the function my_cad_function. Do not include any of the rest of the script.
+
+        Once you have generated the function, it will be executed in CadQuery. You will then be provided with a rendering of the CAD model created by your function, and any prints, debug or error messages. You will then have the opportunity to refine your function based on this feedback, and it will be re-executed. Continue this process until the task is complete, or you reach the maximum number of iterations.
+
+        If the task involves editing an existing model, the path to that model's .step file is passed to your function as args["input_file"], and is also listed as brep_start_path_step in the task information. Load it from args["input_file"] rather than hard-coding a path.
+
+        Return a json object with two fields. Do not include any other text outside of the json object in your response:
+        'complete': true if the task has been completed. IMPORTANT: This should only be judged by looking at the output from the last iteration, not whether a function has been returned this iteration. If there is no valid output that corresponds to the instruction, the task is not complete. The first iteration can never be complete. If this is true, then the current function will NOT be executed, and the function from the last iteration will be used.
+        'my_cad_function': CadQuery python function as a string. Use the same definition and arguments as the example.
+        Script example:
+
+        """
+            followup_instruction = """
+The multiview images generated from the code sent in your last response are attached. The CadQuery function and program output from the last iteration are also provided. First, judge whether the requested edit has been done correctly and the effect is satisfactory.
+
+If yes, report the operation is finished in your response.
+
+If not, analyse errors and update the code accordingly.
+
+Once you have generated the new function, it will be executed in CadQuery on the original CAD model. You will then be provided with the latest rendering of the CAD model created by your function, and any prints, debug or error messages. You will then have the opportunity to refine your function based on this feedback, and it will be re-executed.
+
+Continue this process until the task is complete, or you reach the maximum number of iterations. If the task involves editing an existing model, the path to that model's .step file is passed to your function as args["input_file"], and is also listed as brep_start_path_step in the task information. Load it from args["input_file"] rather than hard-coding a path.
+
+Return a json object with three fields. Do not include any other text outside of the json object in your response:
+'complete': true if the task has been completed. IMPORTANT: This should only be judged by looking at the output from the last iteration, not whether a function has been returned this iteration. If there is no valid output that corresponds to the instruction, the task is not complete. The first iteration can never be complete. If this is true, then the current function will NOT be executed, and the function from the last iteration will be used.
+'my_cad_function': CadQuery python function as a string. Use the same definition and arguments as the example.
+'error': a description of errors and misalignments within the current model compared to the desired target.
         """
 
         input_file = None
@@ -522,7 +958,12 @@ class BaseVLM(ABC):
                 input_file = task_info_dict[key]
                 break
 
-        return self.visual_update_loop(
+        planning = None
+        if run_planning:
+            from .task_analysis import run_task_analysis
+            planning = run_task_analysis(self, task_info_dict, output_dir)
+
+        result = self.visual_update_loop(
             instruction_text=instruction_text,
             task_info_dict=task_info_dict,
             harness_script_file=harness_script_file,
@@ -530,6 +971,20 @@ class BaseVLM(ABC):
             max_iters=max_iters,
             run_function=self.run_cadquery_script,
             conversation_instruction=conversation_instruction,
-            input_file=input_file
+            followup_instruction=followup_instruction,
+            input_file=input_file,
+            planning=planning,
         )
+        if planning and planning.get("token_counts"):
+            acc = result.setdefault("token_counts", {})
+            for key, value in planning["token_counts"].items():
+                if key == "cost_estimate":
+                    continue
+                try:
+                    acc[key] = acc.get(key, 0) + (value or 0)
+                except TypeError:
+                    acc[key] = value
+            acc["cost_estimate"] = estimate_token_cost(self.config, acc)
+            print("Run total (with planning) " + format_token_report(acc))
+        return result
     
