@@ -1,0 +1,410 @@
+{
+  "surface": "report",
+  "manifest": {
+    "version": 1,
+    "surface": "report",
+    "title": "HuskyForge Final Benchmark Report",
+    "description": "Technical evidence for Team Parametric Husky's neuralCAD-Edit submission",
+    "generatedAt": "2026-08-20T12:00:00-04:00",
+    "sources": [
+      {
+        "id": "public_scores",
+        "label": "HuskyForge official score snapshot",
+        "path": "submissions/Parametric-Husky/results/official_metrics.json",
+        "query": {
+          "engine": "static-snapshot-sql",
+          "language": "sql",
+          "sql": "SELECT * FROM official_metrics",
+          "description": "Reviewed 48-request aggregate scores and recorded cost snapshot",
+          "executed_at": "2026-08-20T12:00:00-04:00",
+          "tables_used": [
+            "data/edit_192_external/results/all_results.json",
+            "solutions_full/experiments/reports/e73_full/leaderboard_all.json"
+          ],
+          "filters": [
+            "48 text-conditioned benchmark requests",
+            "16 easy, 16 medium, and 16 hard requests",
+            "failed or missing predictions retained in the denominator"
+          ],
+          "metric_definitions": [
+            "Chamfer similarity: scale-normalized surface similarity, higher is better",
+            "Volume F1: final predicted-volume overlap with ground truth, higher is better",
+            "Diff F1: F1 overlap between source-to-prediction and source-to-ground-truth changed voxels, higher is better",
+            "Recorded cost: sum of per-request token_counts.cost_estimate; not an official organizer metric"
+          ]
+        }
+      },
+      {
+        "id": "qualitative_scores",
+        "label": "Required qualitative example scores",
+        "path": "submissions/Parametric-Husky/results/qualitative_examples.csv",
+        "query": {
+          "engine": "static-snapshot-sql",
+          "language": "sql",
+          "sql": "SELECT * FROM qualitative_examples",
+          "description": "Official per-request metrics for the five organizer-selected examples",
+          "executed_at": "2026-08-20T12:00:00-04:00",
+          "filters": [
+            "exact organizer-provided qualitative request IDs"
+          ],
+          "metric_definitions": [
+            "All metrics use the organizer's automatic evaluation implementation"
+          ]
+        }
+      },
+      {
+        "id": "method_source",
+        "label": "HuskyForge architecture specification",
+        "path": "submissions/Parametric-Husky/docs/ARCHITECTURE.md",
+        "query": {
+          "engine": "static-snapshot-sql",
+          "language": "sql",
+          "sql": "SELECT * FROM architecture_spec",
+          "description": "Public architecture and implementation map for the submitted framework",
+          "executed_at": "2026-08-20T12:00:00-04:00"
+        }
+      }
+    ],
+    "cards": [
+      {
+        "id": "diff_card",
+        "description": "Primary automatic edit metric across all 48 requests",
+        "dataset": "headline",
+        "sourceId": "public_scores",
+        "metrics": [
+          {
+            "label": "HuskyForge Diff F1",
+            "field": "huskyforge_diff_f1",
+            "format": "number"
+          },
+          {
+            "label": "GPT-5.2 baseline",
+            "field": "gpt52_diff_f1",
+            "format": "number"
+          },
+          {
+            "label": "Absolute delta",
+            "field": "diff_f1_delta",
+            "format": "number",
+            "signed": true
+          }
+        ]
+      },
+      {
+        "id": "cost_card",
+        "description": "Stored provider cost under the recorded price assumptions",
+        "dataset": "headline",
+        "sourceId": "public_scores",
+        "metrics": [
+          {
+            "label": "HuskyForge recorded cost",
+            "field": "huskyforge_cost",
+            "format": "currency"
+          },
+          {
+            "label": "GPT-5.2 recorded cost",
+            "field": "gpt52_cost",
+            "format": "currency"
+          },
+          {
+            "label": "Lower-cost factor",
+            "field": "cost_ratio",
+            "format": "number"
+          }
+        ]
+      },
+      {
+        "id": "acceptance_card",
+        "description": "Controller-owned completion state across the official denominator",
+        "dataset": "headline",
+        "sourceId": "public_scores",
+        "metrics": [
+          {
+            "label": "Accepted outputs",
+            "field": "accepted_complete",
+            "format": "number"
+          },
+          {
+            "label": "Total requests",
+            "field": "requests",
+            "format": "number"
+          },
+          {
+            "label": "Explicit fallbacks",
+            "field": "source_fallbacks",
+            "format": "number"
+          }
+        ]
+      }
+    ],
+    "charts": [
+      {
+        "id": "diff_ranking",
+        "title": "Primary benchmark result",
+        "subtitle": "Diff F1 across 48 requests; higher is better",
+        "type": "bar",
+        "dataset": "diff_ranking",
+        "sourceId": "public_scores",
+        "encodings": {
+          "x": {
+            "field": "method",
+            "type": "nominal",
+            "label": "Method"
+          },
+          "y": {
+            "field": "diff_f1",
+            "type": "quantitative",
+            "format": "number",
+            "label": "Diff F1"
+          }
+        },
+        "valueFormat": "number",
+        "layout": "full",
+        "maxRows": 3
+      }
+    ],
+    "tables": [],
+    "blocks": [
+      {
+        "id": "title",
+        "type": "markdown",
+        "body": "# HuskyForge Final Benchmark Report",
+        "layout": "full"
+      },
+      {
+        "id": "technical_summary",
+        "type": "markdown",
+        "body": "## Technical summary\n\n**HuskyForge is the strongest complete and submission-ready method in the Parametric Husky experiment archive.** On the organizer's 48-request benchmark it scores **0.1816 Diff F1**, versus **0.1836** for the organizer GPT-5.2 baseline, while recorded provider cost falls from **$71.14 to $0.7934**. The system reaches near parity rather than superiority: its primary-score gap is 0.0020, and hard-request Diff F1 remains the central weakness. The submitted bundle contains 45 controller-accepted edits and three explicit source fallbacks.",
+        "layout": "full",
+        "sourceId": "public_scores"
+      },
+      {
+        "id": "headline_metrics",
+        "type": "metric-strip",
+        "cardIds": [
+          "diff_card",
+          "cost_card",
+          "acceptance_card"
+        ],
+        "layout": "full"
+      },
+      {
+        "id": "primary_finding",
+        "type": "markdown",
+        "body": "## The primary metric reached 98.9% of the organizer baseline\n\nDiff F1 isolates the edited region, so it is harder to satisfy with a visually similar no-op. HuskyForge reaches 0.1816 compared with 0.1836 for GPT-5.2. The expert-human reference at 0.5953 shows that substantial headroom remains. The result supports submission of HuskyForge as the best completed internal method, but the 0.0020 gap is too small for a claim of statistical separation.",
+        "layout": "full",
+        "sourceId": "public_scores"
+      },
+      {
+        "id": "diff_chart_block",
+        "type": "chart",
+        "chartId": "diff_ranking",
+        "layout": "full"
+      },
+      {
+        "id": "whole_shape_finding",
+        "type": "markdown",
+        "body": "## Whole-shape metrics stayed within one percentage point\n\nHuskyForge trails GPT-5.2 by 0.0011 on normalized Chamfer similarity and 0.0091 on Volume F1. This confirms that primary-score parity was not purchased by broadly damaging the final solids. These metrics still require caution because small requested edits affect only a fraction of the whole part.",
+        "layout": "full",
+        "sourceId": "public_scores"
+      },
+      {
+        "id": "scope_definitions",
+        "type": "markdown",
+        "body": "## The comparison uses one fixed 48-request denominator\n\nThe cohort contains 16 easy, 16 medium, and 16 hard text-conditioned requests. Chamfer similarity compares normalized surfaces; Volume F1 compares final occupied volume; Diff F1 compares source-to-output changed voxels with source-to-ground-truth changed voxels. Failed or missing predictions remain in the denominator. All scores are descriptive means produced by the organizer's automatic evaluation code.",
+        "layout": "full",
+        "sourceId": "public_scores"
+      },
+      {
+        "id": "methodology",
+        "type": "markdown",
+        "body": "## HuskyForge turns model output into a gated proposal\n\nThe production profile first measures the source B-Rep and renders seven canonical views. It grounds the instruction against measured entities, attempts deterministic typed operations, and falls back to CadQuery generation only when needed. Generated code runs in a Bubblewrap sandbox with a read-only source and bounded resources. A ten-attempt repair loop receives kernel and validator feedback. Completion remains controller-owned: valid import, solid integrity, source immutability, and measurable change must all pass.",
+        "layout": "full",
+        "sourceId": "method_source"
+      },
+      {
+        "id": "qualitative_finding",
+        "type": "markdown",
+        "body": "## The required examples show both precision and failure\n\nThe five organizer-selected requests include a strong 0.7564 Diff F1 result and two zero-Diff outcomes despite high whole-shape similarity. This is the clearest qualitative evidence for the benchmark's central lesson: a plausible-looking final part does not prove that the requested local edit was made correctly.",
+        "layout": "full",
+        "sourceId": "qualitative_scores"
+      },
+      {
+        "id": "limitations",
+        "type": "markdown",
+        "body": "## Hard-request scope and extent remain the limiting factors\n\nHuskyForge scores 0.3375 Diff F1 on easy requests and 0.1644 on medium requests, but only 0.0430 on hard requests. Direct autopsy work found that wrong feature scope and edit extent dominate; mirrored-side localization was tested and did not explain the failures. Imported-surface fillets can still fail in OpenCASCADE, and sub-voxel edits may disappear under the evaluator. The recorded 89.7x cost ratio depends on stored provider prices and is not an organizer score. Human evaluation is still pending.",
+        "layout": "full",
+        "sourceId": "public_scores"
+      },
+      {
+        "id": "next_steps",
+        "type": "markdown",
+        "body": "## Submit the completed run and focus future work on scope\n\nUse HuskyForge as the final code and output identity. Keep the incomplete ensemble and weaker full-system variants in provenance only. The next technical investment should be exact subset and extent resolution for compound hard-tier instructions, followed by operation staging that preserves a successful primary edit when a cosmetic blend fails.",
+        "layout": "full"
+      },
+      {
+        "id": "questions",
+        "type": "markdown",
+        "body": "## Further questions\n\n- How does HuskyForge rank under organizer-run human evaluation?\n- Which hard-tier instruction families account for most of the remaining Diff F1 gap?\n- Can a source-grounded subset selector improve scope without increasing no-op acceptance?\n- How stable is the cost ratio under a provider-side model or pricing revision?",
+        "layout": "full"
+      }
+    ]
+  },
+  "snapshot": {
+    "version": 1,
+    "generatedAt": "2026-08-20T12:00:00-04:00",
+    "status": "ready",
+    "datasets": {
+      "headline": [
+        {
+          "huskyforge_diff_f1": 0.18163252718390255,
+          "gpt52_diff_f1": 0.1835955525840336,
+          "diff_f1_delta": -0.00196302540013105,
+          "huskyforge_cost": 0.793434,
+          "gpt52_cost": 71.14,
+          "cost_ratio": 89.658,
+          "accepted_complete": 45,
+          "requests": 48,
+          "source_fallbacks": 3
+        }
+      ],
+      "diff_ranking": [
+        {
+          "method": "Expert human",
+          "diff_f1": 0.5953226391709681
+        },
+        {
+          "method": "GPT-5.2",
+          "diff_f1": 0.1835955525840336
+        },
+        {
+          "method": "HuskyForge",
+          "diff_f1": 0.18163252718390255
+        }
+      ],
+      "metric_comparison": [
+        {
+          "metric": "Chamfer similarity",
+          "method": "GPT-5.2 baseline",
+          "score": 0.9676464683308424
+        },
+        {
+          "metric": "Chamfer similarity",
+          "method": "HuskyForge",
+          "score": 0.9665245152856209
+        },
+        {
+          "metric": "Volume F1",
+          "method": "GPT-5.2 baseline",
+          "score": 0.8500433375459177
+        },
+        {
+          "metric": "Volume F1",
+          "method": "HuskyForge",
+          "score": 0.8409207357821299
+        },
+        {
+          "metric": "Diff F1",
+          "method": "GPT-5.2 baseline",
+          "score": 0.1835955525840336
+        },
+        {
+          "metric": "Diff F1",
+          "method": "HuskyForge",
+          "score": 0.18163252718390255
+        }
+      ],
+      "qualitative_examples": [
+        {
+          "request_id": "SUJ2...5593",
+          "chamfer_similarity_norm": 0.9904658906404107,
+          "volume_f1": 0.9631322094055014,
+          "diff_f1": 0.17417417417417416
+        },
+        {
+          "request_id": "3YH2...5203",
+          "chamfer_similarity_norm": 0.9847838515054446,
+          "volume_f1": 0.9961264842147902,
+          "diff_f1": 0.7564056297365572
+        },
+        {
+          "request_id": "B7A2...2106",
+          "chamfer_similarity_norm": 0.983102545372758,
+          "volume_f1": 0.9424317377176391,
+          "diff_f1": 0.0
+        },
+        {
+          "request_id": "F332...6352",
+          "chamfer_similarity_norm": 0.9539246065277208,
+          "volume_f1": 0.81007299270073,
+          "diff_f1": 0.0
+        },
+        {
+          "request_id": "ZK22...3751",
+          "chamfer_similarity_norm": 0.987356363627162,
+          "volume_f1": 0.9863204814433842,
+          "diff_f1": 0.06163828061638281
+        }
+      ]
+    }
+  },
+  "sources": [
+    {
+      "id": "public_scores",
+      "label": "HuskyForge official score snapshot",
+      "path": "submissions/Parametric-Husky/results/official_metrics.json",
+      "query": {
+        "engine": "static-snapshot-sql",
+        "language": "sql",
+        "sql": "SELECT * FROM official_metrics",
+        "description": "Reviewed 48-request aggregate scores and recorded cost snapshot",
+        "executed_at": "2026-08-20T12:00:00-04:00",
+        "tables_used": [
+          "data/edit_192_external/results/all_results.json",
+          "solutions_full/experiments/reports/e73_full/leaderboard_all.json"
+        ],
+        "filters": [
+          "48 text-conditioned benchmark requests",
+          "16 easy, 16 medium, and 16 hard requests",
+          "failed or missing predictions retained in the denominator"
+        ],
+        "metric_definitions": [
+          "Chamfer similarity: scale-normalized surface similarity, higher is better",
+          "Volume F1: final predicted-volume overlap with ground truth, higher is better",
+          "Diff F1: F1 overlap between source-to-prediction and source-to-ground-truth changed voxels, higher is better",
+          "Recorded cost: sum of per-request token_counts.cost_estimate; not an official organizer metric"
+        ]
+      }
+    },
+    {
+      "id": "qualitative_scores",
+      "label": "Required qualitative example scores",
+      "path": "submissions/Parametric-Husky/results/qualitative_examples.csv",
+      "query": {
+        "engine": "static-snapshot-sql",
+        "language": "sql",
+        "sql": "SELECT * FROM qualitative_examples",
+        "description": "Official per-request metrics for the five organizer-selected examples",
+        "executed_at": "2026-08-20T12:00:00-04:00",
+        "filters": [
+          "exact organizer-provided qualitative request IDs"
+        ],
+        "metric_definitions": [
+          "All metrics use the organizer's automatic evaluation implementation"
+        ]
+      }
+    },
+    {
+      "id": "method_source",
+      "label": "HuskyForge architecture specification",
+      "path": "submissions/Parametric-Husky/docs/ARCHITECTURE.md",
+      "query": {
+        "engine": "static-snapshot-sql",
+        "language": "sql",
+        "sql": "SELECT * FROM architecture_spec",
+        "description": "Public architecture and implementation map for the submitted framework",
+        "executed_at": "2026-08-20T12:00:00-04:00"
+      }
+    }
+  ]
+}

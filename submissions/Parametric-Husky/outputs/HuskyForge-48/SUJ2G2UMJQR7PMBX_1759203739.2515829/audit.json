@@ -1,0 +1,462 @@
+{
+  "completion_status": "no_valid_candidate",
+  "framework": "HuskyForge",
+  "instruction": "Hi , Please create a filling system on the radiator , including a pouring section and a cap.",
+  "model": "gpt-5.6-luna",
+  "operation": "source_fallback_failed",
+  "request_id": "SUJ2G2UMJQR7PMBX_1759203739.2515829",
+  "source_metrics": {
+    "area_mm2": 844137.6646666883,
+    "bbox_min_mm": [
+      -112.02895459135858,
+      -171.45,
+      -266.70000010000007
+    ],
+    "bbox_size_mm": [
+      124.72895469135871,
+      359.27351922806326,
+      576.6834352370397
+    ],
+    "edges": 2392,
+    "faces": 799,
+    "finite": true,
+    "importable": true,
+    "solids": 20,
+    "valid": false,
+    "volume_mm3": 7255190.7534103645
+  },
+  "source_sha256": "557cc0cd26062edb111d16acf949d0d23ff18d26449f37b3a1b9031a3b718068",
+  "source_step": "data/edit_192_external/breps/SUJ2G2UMJQR7PMBX_1759203782.7519994.step",
+  "stages": [
+    {
+      "stage": "render",
+      "status": "ok",
+      "views": [
+        "back",
+        "bottom",
+        "front",
+        "left",
+        "right",
+        "top",
+        "toprightiso"
+      ]
+    },
+    {
+      "operation": null,
+      "stage": "typed_primitive",
+      "verdict": {
+        "verdict": "no_route"
+      }
+    },
+    {
+      "stage": "localize",
+      "target": {
+        "ambiguity": "The measurements identify the radiator top region but do not expose a dedicated filler-neck or cap mounting face, so the exact point along the top is unresolved.",
+        "center_mm": [
+          -110.086611,
+          0.0,
+          265.432883
+        ],
+        "confidence": 0.72,
+        "entity_ids": [
+          "edge_1788",
+          "edge_1790"
+        ],
+        "evidence": "These matching ellipse edges define the uppermost radiator boundary at Z=265.43 mm, with symmetric Y positions \u00b1134.62 mm; the request for a filling system on the radiator most naturally refers to the top region.",
+        "radius_mm": 135.0
+      }
+    },
+    {
+      "attempts": [
+        {
+          "attempt": 1,
+          "changed_region": {},
+          "declared_target": {
+            "center_mm": [
+              -110.086611,
+              0.0,
+              265.432883
+            ],
+            "entity_ids": [
+              "edge_1788",
+              "edge_1790"
+            ],
+            "radius_mm": 135.0
+          },
+          "duration_seconds": 8.675,
+          "envelope_check": {
+            "checked": false,
+            "reason": "not enabled"
+          },
+          "log_tail": "Selected target edges: edge_1788, edge_1790\nTarget center mm: (-110.086611, 0.0, 265.432883)\nTarget extent mm: 135.0\nPouring-system axis mm: (-110.086611, 0.0)\nCollar radius / neck radius mm: 19.05 12.7\nCap radius / total added height mm: 19.05 35.0\nAdded bounding box mm: -129.13661100000002 -19.05 257.175 -91.03661100000001 19.05 292.1\n{\"event\": \"sandbox_export\", \"status\": \"ok\", \"bytes\": 12723158}",
+          "plan": "Use the localized upper radiator boundary defined by edge_1788 and edge_1790 as the target, adding a fused vertical pouring neck with a stepped cap at the radiator top.",
+          "return_code": 0,
+          "source_immutable": true,
+          "stage": "execution",
+          "timed_out": false,
+          "tokens": {
+            "input_tokens": 14217,
+            "output_tokens": 2731,
+            "thinking_tokens": 2049,
+            "total_tokens": 16948
+          },
+          "verdict": {
+            "contract": "geometric-equivalence-1.0",
+            "reason": "kernel reports an invalid shape",
+            "verdict": "invalid_brep"
+          }
+        },
+        {
+          "attempt": 2,
+          "changed_region": {},
+          "declared_target": {
+            "center_mm": [
+              -110.086611,
+              0.0,
+              265.432883
+            ],
+            "entity_ids": [
+              "edge_1788",
+              "edge_1790"
+            ],
+            "radius_mm": 135.0
+          },
+          "duration_seconds": 5.505,
+          "envelope_check": {
+            "checked": false,
+            "reason": "not enabled"
+          },
+          "log_tail": "orted source solids: 20\nSource solid 0 collar overlap volume mm3: 7239.583335623874\nSource solid 1 collar overlap volume mm3: 0.0\nSource solid 2 collar overlap volume mm3: 0.0\nSource solid 3 collar overlap volume mm3: 0.0\nSource solid 4 collar overlap volume mm3: 0.0\nSource solid 5 collar overlap volume mm3: 0.0\nSource solid 6 collar overlap volume mm3: 0.0\nSource solid 7 collar overlap volume mm3: 0.0\nSource solid 8 collar overlap volume mm3: 0.0\nSource solid 9 collar overlap volume mm3: 0.0\nSource solid 10 collar overlap volume mm3: 0.0\nSource solid 11 collar overlap volume mm3: 0.0\nSource solid 12 collar overlap volume mm3: 0.0\nSource solid 13 collar overlap volume mm3: 0.0\nSource solid 14 collar overlap volume mm3: 0.0\nSource solid 15 collar overlap volume mm3: 0.0\nSource solid 16 collar overlap volume mm3: 0.0\nSource solid 17 collar overlap volume mm3: 0.0\nSource solid 18 collar overlap volume mm3: 0.0\nSource solid 19 collar overlap volume mm3: 0.0\nSelected intersecting source solid: 0\nSelected overlap volume mm3: 7239.583335623874\nJoined target solid valid: False\nEdited result valid: False\nEdited result solids: 20\n{\"event\": \"sandbox_export\", \"status\": \"ok\", \"bytes\": 11771598}",
+          "plan": "Use the localized upper radiator boundary defined by edge_1788 and edge_1790 as the target region, placing a stepped cylindrical pouring neck and cap at the top centreline. Fuse the new system only to the source solid it physically intersects, then preserve the remaining imported solids in a compound to avoid the invalid global multi-solid fuse.",
+          "return_code": 0,
+          "source_immutable": true,
+          "stage": "execution",
+          "timed_out": false,
+          "tokens": {
+            "input_tokens": 14919,
+            "output_tokens": 3219,
+            "thinking_tokens": 2048,
+            "total_tokens": 18138
+          },
+          "verdict": {
+            "contract": "geometric-equivalence-1.0",
+            "reason": "kernel reports an invalid shape",
+            "verdict": "invalid_brep"
+          }
+        },
+        {
+          "attempt": 3,
+          "changed_region": {},
+          "declared_target": {
+            "center_mm": [
+              -110.086611,
+              0.0,
+              265.432883
+            ],
+            "entity_ids": [
+              "edge_1788",
+              "edge_1790"
+            ],
+            "radius_mm": 135.0
+          },
+          "duration_seconds": 4.153,
+          "envelope_check": {
+            "checked": false,
+            "reason": "not enabled"
+          },
+          "log_tail": "Selected target entities: ['edge_1788', 'edge_1790']\nLocalized target centre mm: (-110.086611, 0.0, 265.432883)\nLocalized target extent mm: 135.0\nFiller axis mm: (-88.9, 0.0)\nCollar radius mm: 19.05\nNeck radius mm: 12.7\nCap body radius mm: 19.05\nCap top radius mm: 12.7\nFilling-system valid: True\nFilling-system bounds mm: -107.95 -19.05 257.175 -69.85000000000001 19.05 292.1\nImported source solid count: 20\n{\"event\": \"sandbox_export\", \"status\": \"ok\", \"bytes\": 11770310}\n\n/opt/site-packages/cadquery/utils.py:82: FutureWarning: save will be removed in the next release.\n  warn(f\"{f.__name__} will be removed in the next release.\", FutureWarning)",
+          "plan": "Add a valid, non-boolean filler-neck, pouring collar, shoulder, and cap assembly at the measured radiator top region, preserving the imported radiator solids unchanged.",
+          "return_code": 0,
+          "source_immutable": true,
+          "stage": "execution",
+          "timed_out": false,
+          "tokens": {
+            "input_tokens": 16361,
+            "output_tokens": 2427,
+            "thinking_tokens": 1537,
+            "total_tokens": 18788
+          },
+          "verdict": {
+            "contract": "geometric-equivalence-1.0",
+            "reason": "kernel reports an invalid shape",
+            "verdict": "invalid_brep"
+          }
+        },
+        {
+          "attempt": 4,
+          "changed_region": {},
+          "declared_target": {
+            "center_mm": [
+              -110.086611,
+              0.0,
+              265.432883
+            ],
+            "entity_ids": [
+              "edge_1788",
+              "edge_1790"
+            ],
+            "radius_mm": 135.0
+          },
+          "duration_seconds": 6.121,
+          "envelope_check": {
+            "checked": false,
+            "reason": "not enabled"
+          },
+          "log_tail": "alid: True volume mm3: 45873.524839791455\nSource solid 2 valid: True volume mm3: 45873.524839791615\nSource solid 3 valid: True volume mm3: 45873.524839791455\nSource solid 4 valid: True volume mm3: 45873.5248397914\nSource solid 5 valid: True volume mm3: 45873.52483979142\nSource solid 6 valid: True volume mm3: 45873.52483979151\nSource solid 7 valid: True volume mm3: 45873.52483979159\nSource solid 8 valid: True volume mm3: 45873.52483979141\nSource solid 9 valid: True volume mm3: 45873.52483979158\nSource solid 10 valid: True volume mm3: 45873.5248397915\nSource solid 11 valid: True volume mm3: 45873.52483979164\nSource solid 12 valid: True volume mm3: 45873.524839791695\nSource solid 13 valid: True volume mm3: 45873.524839791586\nSource solid 14 valid: True volume mm3: 45873.52483979167\nSource solid 15 valid: True volume mm3: 1690.107266883035\nSource solid 16 valid: True volume mm3: 1690.107266883048\nSource solid 17 valid: True volume mm3: 2948.990562052289\nSource solid 18 valid: True volume mm3: 2948.9905620521645\nSource solid 19 valid: True volume mm3: 2905.2179317538644\nEdited compound valid: False\nEdited compound solids: 21\n{\"event\": \"sandbox_export\", \"status\": \"ok\", \"bytes\": 11803894}",
+          "plan": "Use the localized upper radiator boundary defined by edge_1788 and edge_1790, and add a valid cylindrical pouring neck with a stepped cap at the measured top web. Preserve the imported radiator solids as separate valid B-Rep components rather than attempting the invalidating boolean fuse.",
+          "return_code": 0,
+          "source_immutable": true,
+          "stage": "execution",
+          "timed_out": false,
+          "tokens": {
+            "input_tokens": 17291,
+            "output_tokens": 2514,
+            "thinking_tokens": 1470,
+            "total_tokens": 19805
+          },
+          "verdict": {
+            "contract": "geometric-equivalence-1.0",
+            "reason": "kernel reports an invalid shape",
+            "verdict": "invalid_brep"
+          }
+        },
+        {
+          "attempt": 5,
+          "changed_region": {},
+          "declared_target": {
+            "center_mm": [
+              -110.086611,
+              0.0,
+              265.432883
+            ],
+            "entity_ids": [
+              "edge_1788",
+              "edge_1790"
+            ],
+            "radius_mm": 135.0
+          },
+          "duration_seconds": 5.008,
+          "envelope_check": {
+            "checked": false,
+            "reason": "not enabled"
+          },
+          "log_tail": "Selected target entities: ['edge_1788', 'edge_1790']\nTarget centre mm: (-110.086611, 0.0, 265.432883)\nTarget extent mm: 135.0\nMeasured top-web X limits mm: (-104.775, -73.025)\nMeasured top-web Z limits mm: (257.175, 263.525)\nFiller axis mm: (-88.9, 0.0)\nCollar radius mm: 19.05\nNeck radius mm: 12.7\nCap body radius mm: 19.05\nCap top radius mm: 12.7\nFilling system valid: True\nFilling system bounds mm: -107.95 -19.05 257.175 -69.85000000000001 19.05 292.1\nImported source solids: 20\nSource solid 0 initial valid: False volume mm3: 6600791.747309498\n\n{\"event\": \"sandbox_export\", \"status\": \"error\", \"error_type\": \"TypeError\", \"message\": \"Shape.fix() takes 1 positional argument but 3 were given\"}\nTraceback (most recent call last):\n  File \"/app/runner.py\", line 121, in main\n    result = function(\n             ^^^^^^^^^\n  File \"/app/generated.py\", line 64, in my_cad_function\n    repaired = solid.fix(1.0e-6, 0.1)\n               ^^^^^^^^^^^^^^^^^^^^^^\nTypeError: Shape.fix() takes 1 positional argument but 3 were given",
+          "plan": "Use the localized upper radiator boundary defined by edge_1788 and edge_1790, placing a measured cylindrical pouring collar on the top web at X=-88.9 mm, Y=0 mm. Add a stepped neck, shoulder, and cap as one valid analytic solid, then repair only the imported invalid source solid before returning the complete compound.",
+          "return_code": 2,
+          "source_immutable": true,
+          "stage": "execution",
+          "timed_out": false,
+          "tokens": {
+            "input_tokens": 18717,
+            "output_tokens": 2436,
+            "thinking_tokens": 1296,
+            "total_tokens": 21153
+          },
+          "verdict": {
+            "reason": "return code 2",
+            "verdict": "execution_failed"
+          }
+        },
+        {
+          "attempt": 6,
+          "changed_region": {},
+          "declared_target": {
+            "center_mm": [
+              -110.086611,
+              0.0,
+              265.432883
+            ],
+            "entity_ids": [
+              "edge_1788",
+              "edge_1790"
+            ],
+            "radius_mm": 135.0
+          },
+          "duration_seconds": 8.818,
+          "envelope_check": {
+            "checked": false,
+            "reason": "not enabled"
+          },
+          "log_tail": "483979164\nSource solid 12 initial valid: True volume mm3: 45873.524839791695\nSource solid 12 repaired valid: True volume mm3: 45873.524839791695\nSource solid 13 initial valid: True volume mm3: 45873.524839791586\nSource solid 13 repaired valid: True volume mm3: 45873.524839791586\nSource solid 14 initial valid: True volume mm3: 45873.52483979167\nSource solid 14 repaired valid: True volume mm3: 45873.52483979167\nSource solid 15 initial valid: True volume mm3: 1690.107266883035\nSource solid 15 repaired valid: True volume mm3: 1690.107266883035\nSource solid 16 initial valid: True volume mm3: 1690.107266883048\nSource solid 16 repaired valid: True volume mm3: 1690.107266883048\nSource solid 17 initial valid: True volume mm3: 2948.990562052289\nSource solid 17 repaired valid: True volume mm3: 2948.990562052289\nSource solid 18 initial valid: True volume mm3: 2948.9905620521645\nSource solid 18 repaired valid: True volume mm3: 2948.9905620521645\nSource solid 19 initial valid: True volume mm3: 2905.2179317538644\nSource solid 19 repaired valid: True volume mm3: 2905.2179317538644\nEdited compound valid: False\nEdited compound solids: 21\n{\"event\": \"sandbox_export\", \"status\": \"ok\", \"bytes\": 11803894}",
+          "plan": "Use the localized upper radiator boundary defined by edge_1788 and edge_1790, and add an analytic stepped pouring neck with a cap at the measured top-web region. Repair the imported solids with the supported zero-argument Shape.fix() operation before returning the edited compound.",
+          "return_code": 0,
+          "source_immutable": true,
+          "stage": "execution",
+          "timed_out": false,
+          "tokens": {
+            "input_tokens": 19936,
+            "output_tokens": 2063,
+            "thinking_tokens": 1024,
+            "total_tokens": 21999
+          },
+          "verdict": {
+            "contract": "geometric-equivalence-1.0",
+            "reason": "kernel reports an invalid shape",
+            "verdict": "invalid_brep"
+          }
+        },
+        {
+          "attempt": 7,
+          "changed_region": {},
+          "declared_target": {
+            "center_mm": [
+              -110.086611,
+              0.0,
+              265.432883
+            ],
+            "entity_ids": [
+              "edge_1788",
+              "edge_1790"
+            ],
+            "radius_mm": 135.0
+          },
+          "duration_seconds": 9.814,
+          "envelope_check": {
+            "checked": false,
+            "reason": "not enabled"
+          },
+          "log_tail": "3 healed valid: True volume mm3: 45873.524839791586\nSource solid 14 initial valid: True volume mm3: 45873.52483979167\nSource solid 14 healed valid: True volume mm3: 45873.52483979167\nSource solid 15 initial valid: True volume mm3: 1690.107266883035\nSource solid 15 healed valid: True volume mm3: 1690.107266883035\nSource solid 16 initial valid: True volume mm3: 1690.107266883048\nSource solid 16 healed valid: True volume mm3: 1690.107266883048\nSource solid 17 initial valid: True volume mm3: 2948.990562052289\nSource solid 17 healed valid: True volume mm3: 2948.990562052289\nSource solid 18 initial valid: True volume mm3: 2948.9905620521645\nSource solid 18 healed valid: True volume mm3: 2948.9905620521645\nSource solid 19 initial valid: True volume mm3: 2905.2179317538644\nSource solid 19 healed valid: True volume mm3: 2905.2179317538644\nJoined radiator/filler valid: False\nJoined radiator/filler volume mm3: 6619562.65531716\nReturned assembly components: 20\n{\"event\": \"sandbox_export\", \"status\": \"ok\", \"bytes\": 11771360}\n\n/opt/site-packages/cadquery/utils.py:82: FutureWarning: save will be removed in the next release.\n  warn(f\"{f.__name__} will be removed in the next release.\", FutureWarning)",
+          "plan": "Repair the imported radiator body using OCC shape healing, then add a stepped pouring neck and cap at the measured upper radiator web identified by edge_1788 and edge_1790.",
+          "return_code": 0,
+          "source_immutable": true,
+          "stage": "execution",
+          "timed_out": false,
+          "tokens": {
+            "input_tokens": 21718,
+            "output_tokens": 3176,
+            "thinking_tokens": 1883,
+            "total_tokens": 24894
+          },
+          "verdict": {
+            "contract": "geometric-equivalence-1.0",
+            "reason": "kernel reports an invalid shape",
+            "verdict": "invalid_brep"
+          }
+        },
+        {
+          "attempt": 8,
+          "changed_region": {},
+          "declared_target": {
+            "center_mm": [
+              -110.086611,
+              0.0,
+              265.432883
+            ],
+            "entity_ids": [
+              "edge_1788",
+              "edge_1790"
+            ],
+            "radius_mm": 135.0
+          },
+          "duration_seconds": 6.157,
+          "envelope_check": {
+            "checked": false,
+            "reason": "not enabled"
+          },
+          "log_tail": "ids: 20\nPrincipal solid before sewing valid: False\nPrincipal face count selected for sewing: 710\nSewn shell count: 1\nRebuilt principal piece valid: False volume mm3: 6600792.285948468\nRebuilt principal piece count: 1\nPreserved source solid 1 valid: True\nPreserved source solid 2 valid: True\nPreserved source solid 3 valid: True\nPreserved source solid 4 valid: True\nPreserved source solid 5 valid: True\nPreserved source solid 6 valid: True\nPreserved source solid 7 valid: True\nPreserved source solid 8 valid: True\nPreserved source solid 9 valid: True\nPreserved source solid 10 valid: True\nPreserved source solid 11 valid: True\nPreserved source solid 12 valid: True\nPreserved source solid 13 valid: True\nPreserved source solid 14 valid: True\nPreserved source solid 15 valid: True\nPreserved source solid 16 valid: True\nPreserved source solid 17 valid: True\nPreserved source solid 18 valid: True\nPreserved source solid 19 valid: True\nReturned assembly components: 21\n{\"event\": \"sandbox_export\", \"status\": \"ok\", \"bytes\": 11775376}\n\n/opt/site-packages/cadquery/utils.py:82: FutureWarning: save will be removed in the next release.\n  warn(f\"{f.__name__} will be removed in the next release.\", FutureWarning)",
+          "plan": "Use the localized upper radiator boundary defined by edge_1788 and edge_1790, reconstructing the invalid imported radiator solid by sewing its measured faces, then add a separate valid stepped pouring neck and cap at the measured top-web centreline.",
+          "return_code": 0,
+          "source_immutable": true,
+          "stage": "execution",
+          "timed_out": false,
+          "tokens": {
+            "input_tokens": 23717,
+            "output_tokens": 3072,
+            "thinking_tokens": 1814,
+            "total_tokens": 26789
+          },
+          "verdict": {
+            "contract": "geometric-equivalence-1.0",
+            "reason": "kernel reports an invalid shape",
+            "verdict": "invalid_brep"
+          }
+        },
+        {
+          "attempt": 9,
+          "changed_region": {},
+          "declared_target": {
+            "center_mm": [
+              -110.086611,
+              0.0,
+              265.432883
+            ],
+            "entity_ids": [
+              "edge_1788",
+              "edge_1790"
+            ],
+            "radius_mm": 135.0
+          },
+          "duration_seconds": 8.426,
+          "envelope_check": {
+            "checked": false,
+            "reason": "not enabled"
+          },
+          "log_tail": " mm3: 45873.52483979142\nPreserved component 6 valid: True volume mm3: 45873.52483979151\nPreserved component 7 valid: True volume mm3: 45873.52483979159\nPreserved component 8 valid: True volume mm3: 45873.52483979141\nPreserved component 9 valid: True volume mm3: 45873.52483979158\nPreserved component 10 valid: True volume mm3: 45873.5248397915\nPreserved component 11 valid: True volume mm3: 45873.52483979164\nPreserved component 12 valid: True volume mm3: 45873.524839791695\nPreserved component 13 valid: True volume mm3: 45873.524839791586\nPreserved component 14 valid: True volume mm3: 45873.52483979167\nPreserved component 15 valid: True volume mm3: 1690.107266883035\nPreserved component 16 valid: True volume mm3: 1690.107266883048\nPreserved component 17 valid: True volume mm3: 2948.990562052289\nPreserved component 18 valid: True volume mm3: 2948.9905620521645\nPreserved component 19 valid: True volume mm3: 2905.2179317538644\nReturned assembly members: 21\n{\"event\": \"sandbox_export\", \"status\": \"ok\", \"bytes\": 11803701}\n\n/opt/site-packages/cadquery/utils.py:82: FutureWarning: save will be removed in the next release.\n  warn(f\"{f.__name__} will be removed in the next release.\", FutureWarning)",
+          "plan": "Repair the imported principal radiator solid with OCC ShapeFix topology healing, then add a valid analytic pouring neck and stepped cap at the measured upper radiator web. Preserve the remaining imported components as separate assembly members and avoid the invalidating boolean fuse.",
+          "return_code": 0,
+          "source_immutable": true,
+          "stage": "execution",
+          "timed_out": false,
+          "tokens": {
+            "input_tokens": 25213,
+            "output_tokens": 3087,
+            "thinking_tokens": 1586,
+            "total_tokens": 28300
+          },
+          "verdict": {
+            "contract": "geometric-equivalence-1.0",
+            "reason": "kernel reports an invalid shape",
+            "verdict": "invalid_brep"
+          }
+        },
+        {
+          "attempt": 10,
+          "changed_region": {},
+          "declared_target": {
+            "center_mm": [
+              -110.086611,
+              0.0,
+              265.432883
+            ],
+            "entity_ids": [
+              "edge_1788",
+              "edge_1790"
+            ],
+            "radius_mm": 135.0
+          },
+          "duration_seconds": 7.733,
+          "envelope_check": {
+            "checked": false,
+            "reason": "not enabled"
+          },
+          "log_tail": "olid 6 valid: True volume mm3: 45873.52483979151\nPreserved source solid 7 valid: True volume mm3: 45873.52483979159\nPreserved source solid 8 valid: True volume mm3: 45873.52483979141\nPreserved source solid 9 valid: True volume mm3: 45873.52483979158\nPreserved source solid 10 valid: True volume mm3: 45873.5248397915\nPreserved source solid 11 valid: True volume mm3: 45873.52483979164\nPreserved source solid 12 valid: True volume mm3: 45873.524839791695\nPreserved source solid 13 valid: True volume mm3: 45873.524839791586\nPreserved source solid 14 valid: True volume mm3: 45873.52483979167\nPreserved source solid 15 valid: True volume mm3: 1690.107266883035\nPreserved source solid 16 valid: True volume mm3: 1690.107266883048\nPreserved source solid 17 valid: True volume mm3: 2948.990562052289\nPreserved source solid 18 valid: True volume mm3: 2948.9905620521645\nPreserved source solid 19 valid: True volume mm3: 2905.2179317538644\nReturned assembly members: 21\n{\"event\": \"sandbox_export\", \"status\": \"ok\", \"bytes\": 11775403}\n\n/opt/site-packages/cadquery/utils.py:82: FutureWarning: save will be removed in the next release.\n  warn(f\"{f.__name__} will be removed in the next release.\", FutureWarning)",
+          "plan": "Use the localized upper radiator boundary defined by edge_1788 and edge_1790, and add a valid stepped pouring neck with a cap at the measured top-web centreline. Heal the imported principal radiator solid with a larger sewing tolerance before returning the edited assembly.",
+          "return_code": 0,
+          "source_immutable": true,
+          "stage": "execution",
+          "timed_out": false,
+          "tokens": {
+            "input_tokens": 27114,
+            "output_tokens": 2930,
+            "thinking_tokens": 1447,
+            "total_tokens": 30044
+          },
+          "verdict": {
+            "contract": "geometric-equivalence-1.0",
+            "reason": "kernel reports an invalid shape",
+            "verdict": "invalid_brep"
+          }
+        }
+      ],
+      "stage": "codegen"
+    }
+  ],
+  "team": "Parametric Husky",
+  "token_counts": {
+    "cost_estimate": 0.077109,
+    "input_tokens": 208670,
+    "output_tokens": 29479,
+    "thinking_tokens": 16154,
+    "total_tokens": 238149
+  }
+}
